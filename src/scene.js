@@ -27,7 +27,7 @@ function program(vs,fs){
   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));gl.attachShader(p,s);
  }
  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
- const u={};for(const k of ['vp','eye','clock','pink','blue','gold','beams[0]','lamp[0]','screen','foliage','pit','meadow','mode'])u[k]=gl.getUniformLocation(p,k);
+ const u={};for(const k of ['micLight','vp','eye','clock','pink','blue','gold','beams[0]','lamp[0]','screen','foliage','pit','meadow','mode'])u[k]=gl.getUniformLocation(p,k);
  return {p,u};
 }
 function mesh(data,format,dynamic=false){
@@ -102,6 +102,7 @@ in vec2 uv;
 in vec3 w,n,col;
 flat in int type;
 uniform sampler2D screen,foliage,pit,meadow;
+uniform vec3 micLight;
 out vec4 finalColor;
 float noise(vec2 p){
  vec2 i=floor(p),a=fract(p);a=a*a*(3.-2.*a);
@@ -162,7 +163,7 @@ void main(){
  vec3 v=normalize(eye-w);
  float dist=distance(w,eye);
  vec3 c=vec3(0.);
- if(type==8){
+ if(type==9){c=micLight;}else if(type==8){
     // Shadowed heads and shoulders fill the ground plane beneath the standing rows.
     vec2 tile=w.xz*vec2(2.3,2.1);
     vec2 g=floor(tile),q=fract(tile)-.5;
@@ -258,7 +259,12 @@ const flares=[];
 function star(p,size,color,strength=1,twinkle=0){
  flares.push(...p,size,...color,strength,twinkle)
 }
-buildRig({tube,box,light});
+buildRig({tube,box,light,indicator:(a,b,r)=>tube(a,b,r,0x20212b,24,9)});
+const micLight=new Float32Array([.095,.09,.11]);
+function setMic(on,level=0){
+ const n=.58+level*1.4;
+ micLight.set(on===1?[.22*n,n,.73*n]:on===-1?[1.2,.14,.27]:[.095,.09,.11]);
+}
 // Vertical drapery and the shadowed void in place of the video wall.
 quad([-15,12.24,-17.83],[15,12.24,-17.83],[15,-2.3,-17.83],[-15,-2.3,-17.83],white,7);
 for(let x=-46;x<46;x+=4)for(let z=-46;z<46;z+=4){
@@ -577,7 +583,7 @@ function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=tr
  }
  gl.depthMask(true);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
  if(clear){gl.clearColor(.018,.012,.034,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
- let u=use(surface);gl.uniform1f(u.mode,immersive?1:0);
+ let u=use(surface);gl.uniform3fv(u.micLight,micLight);gl.uniform1f(u.mode,immersive?1:0);
  gl.uniform1i(u.screen,0);gl.uniform1i(u.foliage,1);gl.uniform1i(u.pit,2);gl.uniform1i(u.meadow,3);
  draw(hard);draw(fixtures);if(eye[1]>19)draw(floorCrowd);else draw(house);draw(garden);
  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false);
@@ -586,6 +592,6 @@ function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=tr
  draw(glitter,gl.POINTS);draw(lights,gl.POINTS);
  gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null)
 }
-return {render,moods};
+return {render,moods,setMic};
 };
 

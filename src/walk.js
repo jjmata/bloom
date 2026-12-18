@@ -25,8 +25,138 @@ function stop(){
  pointers.clear();keys.clear();stick=null;stickX=stickY=vx=vz=0;
  $('joystick').firstElementChild.style.transform='';
 }
+// The mic is armed only from the sound check, before entering VR.
+const mix=$('mix'),micButton=$('voice'),power=$('micToggle'),level=$('level'),echo=$('echo');
+const micState=$('micState'),range=$('micRange'),readout=$('micDistance');
+let voice=null,waiting=null,muted=false,meter=0,lastText='',lastMeterAt=-1,blocked=false;
+function setMicLamp(on,amount=0){
+ scene.setMic?.(on,amount);
+}
+function voiceDisplay(){
+ const on=!!voice,active=on&&!muted;
+ power.textContent=waiting?'Cancel':on?'Turn off mic':'Enable mic';
+ power.setAttribute('aria-pressed',String(on));
+ micButton.setAttribute('aria-label',on?'Live mic settings':'Stage microphone settings');
+ micButton.setAttribute('aria-pressed',String(on));
+ $('micName').textContent=on?(muted?'Muted':'Live'):'Mic';
+ $('micCut').hidden=!on;
+ $('micMini').hidden=!on;
+ $('mixLight').setAttribute('data-on',String(active));
+ $('micMute').hidden=!on;
+ $('micMute').textContent=muted?'Unmute':'Mute';
+ if(!on){
+  range.textContent='';readout.textContent='Off';lastText='';
+  $('meterFill').style.transform='scaleX(0)';
+ }
+ setMicLamp(on?(active?1:-1):0);dirty=true;
+ hall.vocal?.(active);
+}
+function setMix(){
+ const volume=Number(level.value),depth=Number(echo.value);
+ $('levelVal').textContent=volume+'%';$('echoVal').textContent=depth+'%';
+ if(voice)voice.graph.set(volume,depth);
+}
+function release(v){
+ if(!v)return;
+ if(v.stream)for(const t of v.stream.getTracks())t.stop();
+ try{v.graph?.cut()}catch{}
+ if(v.ac&&v.ac.state!=='closed')v.ac.close().catch(()=>{});
+}
+function micOff(message='Microphone off.'){
+ const old=voice||waiting;
+ voice=waiting=null;meter=0;muted=false;blocked=false;
+ release(old);voiceDisplay();micState.textContent=message;
+}
+function setAudible(){
+ if(!voice)return;
+ const listen=!muted&&!blocked;
+ for(const t of voice.stream.getAudioTracks())t.enabled=listen;
+ voice.graph.audible(listen);meter=0;
+}
+function muteMic(){
+ if(!voice)return;
+ muted=!muted;setAudible();voiceDisplay();
+ micState.textContent=muted?'Mic muted. Unmute to hear yourself again.':'Live monitoring is on.';
+}
+function sampleVoice(now,eye,pitch,head,heading){
+ if(!voice)return;
+ const p=BloomPA.pickup(eye,cam.yaw,pitch,head,heading);
+ voice.graph.track(p);
+ if(now-lastMeterAt<34&&now>=lastMeterAt)return;
+ lastMeterAt=now;
+ meter=muted||blocked?0:max(voice.graph.level(),meter*.81);
+ const scaled='scaleX('+meter.toFixed(3)+')';
+ $('meterFill').style.transform=scaled;$('miniFill').style.transform=scaled;
+ const str=p.d<1?Math.round(p.d*100)+' cm':p.d.toFixed(1)+' m';
+ if(str!==lastText){
+  lastText=str;range.textContent=str;readout.textContent=str+' from mic';
+ }
+ setMicLamp(muted||blocked?-1:1,meter);
+ if(!playing)dirty=true;
+}
+function micMessage(err){
+ if(err.name==='NotAllowedError'||err.name==='SecurityError')return 'Mic access was blocked. Allow microphone access in the browser and headset settings. If local files are restricted, open this page over HTTPS.';
+ if(err.name==='NotFoundError')return 'No microphone found. Connect or enable a microphone and try again.';
+ if(err.name==='NotReadableError'||err.name==='AbortError')return 'The mic is busy. Close other apps using it and try again.';
+ return 'Could not start live audio. Check your microphone and audio output, then try again.';
+}
+function closeMix(){
+ if(waiting)micOff('Microphone request canceled.');
+ if(mix.open)mix.close();
+}
+function openMix(){
+ stop();if(box.open)box.close();
+ if(!mix.open)mix.showModal();
+}
+async function toggleMic(){
+ if(voice||waiting){micOff();return}
+ const Audio=window.AudioContext||window.webkitAudioContext;
+ if(!navigator.mediaDevices?.getUserMedia||!Audio){
+   micState.textContent='Microphone access is unavailable in this view. Try a full browser with mic permission or open this file over HTTPS.';
+   return;
+ }
+ const task={};waiting=task;voiceDisplay();micState.textContent='Allow the microphone when your browser asks.';
+ try{
+   const ac=task.ac=new Audio({latencyHint:'interactive'});
+   const resumed=ac.resume().then(()=>true,()=>false);
+   const capture=await navigator.mediaDevices.getUserMedia({
+     video:false,audio:{channelCount:{ideal:1},echoCancellation:{ideal:true},autoGainControl:{ideal:false},
+     noiseSuppression:{ideal:false},latency:{ideal:.01}}
+   });
+   if(waiting!==task){capture.getTracks().forEach(t=>t.stop());return}
+   task.stream=capture;
+   const track=capture.getAudioTracks()[0];
+   if(!track||track.readyState==='ended')throw new Error('Capture ended');
+   track.addEventListener('ended',()=>{
+     if(voice===task||waiting===task){micOff('Microphone disconnected.');tell('Microphone disconnected')}
+   });
+   if(!await resumed)throw new Error('Audio suspended');
+   if(waiting!==task)return;
+   if(document.hidden&&!session){micOff();return}
+   task.graph=BloomPA.mixGraph(ac,capture);
+   voice=task;waiting=null;muted=blocked=false;meter=0;
+   choose(1);setMix();voiceDisplay();sampleVoice(performance.now(),cam.eye,cam.pitch);
+   micState.textContent='Live monitoring is on. Step away to hear the change.';
+   closeMix();tell('Mic live · Step back to fade out');
+ }catch(e){
+   if(waiting===task||voice===task)micOff(micMessage(e));
+ }
+}
+micButton.onclick=openMix;
+$('mixClose').onclick=closeMix;
+mix.addEventListener('cancel',()=>{if(waiting)micOff('Microphone request canceled.')});
+$('micCut').onclick=()=>{micOff();tell('Microphone off')};
+$('micMute').onclick=muteMic;power.onclick=toggleMic;
+level.oninput=echo.oninput=setMix;
+window.addEventListener('pagehide',()=>{if(voice||waiting)micOff()});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&!session&&!busy&&(voice||waiting))micOff('Microphone off while the page is hidden.');
+});
+setMix();voiceDisplay();
+
 function choose(n){
  stop();view=n;cam=C.startCamera(n,aspect);walking=n===1||n===2;
+ if(voice&&n===1)cam=C.look([.045,1.63,-9.665],[-.66,.32,2.6],74);
  cam.baseFov=cam.fov;cam.y=cam.eye[1];
  if(!walking){
    cam.center=n===0?[0,1.69,-3.4]:[0,0,-4.52];
@@ -64,7 +194,9 @@ function rotate(dx,dy){
 }
 function zoom(f){cam.fov=clamp(cam.fov*f,max(22,cam.baseFov*.44),min(129,cam.baseFov*1.39));dirty=true}
 function move(dt,x,z,yaw=cam.yaw,vr=false){
- const speed=(vr?1.6:keys.has('ShiftLeft')||keys.has('ShiftRight')?4.25:2.28)/max(1,hypot(x,z));
+ const gap=voice?hypot(cam.eye[0],cam.eye[2]-C.mic.center[2]):4;
+ const fine=voice&&gap<1.1 ? .42+.58*clamp((gap-.4)/.7,0,1) : 1;
+ const speed=fine*(vr?1.6:keys.has('ShiftLeft')||keys.has('ShiftRight')?4.25:2.28)/max(1,hypot(x,z));
  const fade=1-Math.exp(-dt*13);
  vx+=((x*cos(yaw)+z*sin(yaw))*speed-vx)*fade;
  vz+=((x*sin(yaw)-z*cos(yaw))*speed-vz)*fade;
@@ -94,6 +226,7 @@ function update(now){
  const dx=held('ArrowRight')-held('ArrowLeft'),dy=held('ArrowUp')-held('ArrowDown');
  if(dx||dy)rotate(dx*dt*1.51,dy*dt*1.23);
  if(walking)move(dt,held('KeyD')-held('KeyA')+stickX,held('KeyW')-held('KeyS')-stickY);
+ if(voice)sampleVoice(now,cam.eye,cam.pitch);
  lightTick(dt);
  if(!dirty&&!playing)return;
  const vp=C.multiply(C.projection(cam.fov,aspect),C.view(cam.eye,cam.yaw,cam.pitch));
@@ -182,6 +315,13 @@ viewButtons.forEach((b,n)=>b.onclick=()=>choose(n));
 lights.forEach((b,i)=>b.onclick=()=>cue(i));
 window.addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey||session)return;
+ if(e.code==='KeyV'&&!e.repeat){
+  e.preventDefault();
+  if(voice||waiting){micOff();tell('Microphone off')}
+  else if(mix.open)closeMix();else openMix();
+  return;
+ }
+ if(mix.open)return;
  if(box.open){if(e.key==='?')toggleHelp();return}
  const k=e.code;
  if(k==='Space'||k.startsWith('Arrow'))e.preventDefault();
@@ -200,7 +340,7 @@ window.addEventListener('keyup',e=>keys.delete(e.code));
 window.addEventListener('blur',stop);
 document.addEventListener('visibilitychange',()=>{stop();dirty=true;last=performance.now();if(sound)hall.set(!document.hidden||!!session)});
 window.addEventListener('resize',()=>{if(!session)layout()});
-canvas.onwebglcontextlost=e=>{e.preventDefault();alive=false;fatal('Restoring stage lighting…')};
+canvas.onwebglcontextlost=e=>{e.preventDefault();if(voice||waiting)micOff();alive=false;fatal('Restoring stage lighting…')};
 canvas.onwebglcontextrestored=()=>{scene=createBloom(gl,images);alive=dirty=true;$('loading').hidden=true};
 layout();choose(0);$('loading').hidden=true;
 pageFrame=requestAnimationFrame(update);
@@ -234,6 +374,7 @@ async function checkVR(){
 function resetTracking(){previous=null;last=0;vx=vz=0;snap=false;anchor=true}
 function endVR(s){
  if(session!==s)return;
+ if(voice||waiting)micOff('Mic off after leaving VR.');
  session=null;space=null;resetTracking();stop();
  gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  last=performance.now();layout(false);samples=work=0;
@@ -266,7 +407,13 @@ vr.onclick=async()=>{
   if(session!==s)return;
   space=room;lift=0;
   space.addEventListener('reset',()=>{if(session===s)resetTracking()});
-  s.addEventListener('visibilitychange',()=>{if(session===s){last=0;previous=null;vx=vz=0;snap=false}});
+  s.addEventListener('squeezestart',e=>{
+   if(session===s&&s.visibilityState==='visible'&&e.inputSource.handedness==='right')muteMic();
+  });
+  s.addEventListener('visibilitychange',()=>{if(session===s){
+    if(s.visibilityState==='hidden'&&voice)micOff('Mic off while the headset is inactive.');
+    if(voice){blocked=s.visibilityState!=='visible';setAudible()}
+    last=0;previous=null;vx=vz=0;snap=false}});
   s.addEventListener('selectstart',e=>{
    if(session!==s||s.visibilityState==='hidden'||s.visibilityState==='visible-blurred')return;
    if(e.inputSource.handedness==='left'){choose(view===1?2:1);resetTracking()}
@@ -281,7 +428,7 @@ vr.onclick=async()=>{
   issue=denied?'VR permission was declined. Allow VR for this page, then try Enter VR again.':
    'Could not start VR ('+(e.name||'startup error')+'). Try opening the file in Quest Browser over HTTPS.';
   if(s&&session===s){try{await s.end()}catch{}endVR(s)}
-  else{busy=false;vr.disabled=false;info.textContent=issue;tell(issue)}
+  else{busy=false;if(document.hidden&&voice)micOff();vr.disabled=false;info.textContent=issue;tell(issue)}
  }
 };
 function xrFrame(now,frame){
@@ -297,7 +444,7 @@ function xrFrame(now,frame){
 function paintXR(now,frame){
  const s=frame.session,layer=s.renderState.baseLayer;
  const pose=frame.getViewerPose(space);
- if(!pose||!layer){previous=null;last=0;vx=vz=0;return}
+ if(!pose||!layer){if(voice&&!blocked){blocked=true;setAudible()}previous=null;last=0;vx=vz=0;return}
  const dt=last?clamp((now-last)*.001,0,.048):0;last=now;
  lightTick(dt);
  const h=pose.transform.matrix,px=h[12],py=h[13],pz=h[14];
@@ -322,6 +469,11 @@ function paintXR(now,frame){
  if(Math.abs(turn)<.28)snap=false;
  cam.yaw=heading+localYaw;
  move(dt,Math.abs(dx)>.15?dx:0,Math.abs(dy)>.15?dy:0,cam.yaw,true);
+ if(voice){
+  const suspend=s.visibilityState==='visible-blurred';
+  if(suspend!==blocked){blocked=suspend;setAudible()}
+  sampleVoice(now,[cam.eye[0],py+lift,cam.eye[2]],0,h,heading);
+ }
  const cs=cos(heading),sn=sin(heading);
  const origin=[cam.eye[0]-px*cs+pz*sn,lift,cam.eye[2]-px*sn-pz*cs];
  const base=C.view(origin,heading,0);

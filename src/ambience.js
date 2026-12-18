@@ -153,7 +153,12 @@
     launch(reactions(31.8), .49);
   }
 
+  let vocalOn=false;
   window.hall = {
+    vocal(live){
+      vocalOn=live;
+      if(out&&on)out.gain.setTargetAtTime(live ? .35 : .86,ac.currentTime,.13);
+    },
     set(value) {
       if (!ac && !value) return false;
       try {
@@ -164,7 +169,7 @@
         if (on) ac.resume().catch(() => {});
         const time = ac.currentTime;
         out.gain.cancelScheduledValues(time);
-        out.gain.setTargetAtTime(on ? .86 : 0, time, on ? .135 : .038);
+        out.gain.setTargetAtTime(on ? (vocalOn ? .35 : .86) : 0, time, on ? .135 : .038);
         if (!on) suspendTimer = setTimeout(() => {
           if (!on) ac.suspend().catch(() => {});
         }, 255);
@@ -185,4 +190,117 @@
       s.start();
     }
   };
+})();
+
+
+// Local stage monitor. The input is never attached to a recorder or network sink.
+(() => {
+ 'use strict';
+ const {min,max,hypot,cos,sin,exp,sqrt}=Math;
+ const clamp=(v,lo,hi)=>max(lo,min(hi,v));
+ const rig=BloomCam.mic;
+ // Split the first reflections, then diffuse the decay into the upper stands.
+ // Keeping delay taps in the impulse response avoids a recirculating delay line.
+ function arena(ac){
+   const rate=ac.sampleRate, b=ac.createBuffer(2,Math.ceil(1.55*rate),rate);
+   let state=5932;
+   const noise=()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/2147483648-1};
+   const arrivals=[
+     [[.022,.062],[.039,-.044],[.055,.054],[.083,.039],[.117,.105],[.196,-.03],[.241,.017]],
+     [[.029,.055],[.042,.051],[.062,-.044],[.091,.041],[.129,.095],[.183,.034],[.233,-.022]]
+   ];
+   for(let c=0;c<2;c++){
+     const a=b.getChannelData(c);let power=0;
+     for(let i=Math.floor(.045*rate);i<a.length;i++){
+       const t=i/rate-.045, n=noise()*min(1,t/.045)*exp(-4.75*t);
+       a[i]=n;power+=n*n;
+     }
+     const k=.168/sqrt(power);
+     for(let i=0;i<a.length;i++)a[i]*=k;
+     for(const [t,g] of arrivals[c])a[Math.round(t*rate)]+=g;
+   }
+   return b;
+ }
+ // Rigid eye-to-mouth offset. WebXR supplies the full head basis, including roll.
+ function pickup(eye,yaw,pitch,head,heading=0){
+   let fx,fy,fz,ux,uy,uz;
+   if(head){
+     const c=cos(heading),s=sin(heading);
+     fx=-head[8]*c+head[10]*s;fy=-head[9];fz=-head[8]*s-head[10]*c;
+     ux=head[4]*c-head[6]*s;uy=head[5];uz=head[4]*s+head[6]*c;
+   }else{
+     fx=sin(yaw)*cos(pitch);fy=sin(pitch);fz=-cos(yaw)*cos(pitch);
+     ux=-sin(yaw)*sin(pitch);uy=cos(pitch);uz=cos(yaw)*sin(pitch);
+   }
+   const x=eye[0]+.092*fx-.105*ux-rig.center[0];
+   const y=eye[1]+.092*fy-.105*uy-rig.center[1];
+   const z=eye[2]+.092*fz-.105*uz-rig.center[2];
+   const d=hypot(x,y,z),inv=1/max(.01,d);
+   const facing=clamp(-(x*fx+y*fy+z*fz)*inv,-1,1);
+   const axis=clamp((y*sin(rig.slope)-z*cos(rig.slope))*inv,-1,1);
+   const near=clamp((d-.075)/.16,0,1);
+   const off=near*(1-(.64+.36*facing)*(.61+.39*axis));
+   const falloff=1/sqrt(1+(d/.435)**2.54);
+   const fade=clamp((7-d)/3,0,1);
+   return {d,gain:falloff*(1-off)*fade*fade*(3-2*fade),
+     warmth:3.5*exp(-d/.37),air:1.4-4.5*off-3.2*min(1,d/3)};
+ }
+ function mixGraph(ac,stream){
+   const input=ac.createMediaStreamSource(stream);
+   function gain(amount){const n=ac.createGain();n.gain.value=amount;return n}
+   function eq(type,hz,db=0,q=.8){
+     const n=ac.createBiquadFilter();n.type=type;n.frequency.value=hz;
+     n.Q.value=q;n.gain.value=db;return n;
+   }
+   const mono=gain(1.5);mono.channelCount=1;mono.channelCountMode='explicit';
+   const lo=eq('lowshelf',170),hi=eq('highshelf',5700);
+   const compressor=ac.createDynamicsCompressor();
+   compressor.threshold.value=-25;compressor.knee.value=13;compressor.ratio.value=3.5;
+   compressor.attack.value=.004;compressor.release.value=.145;
+   const distance=gain(0),send=gain(0),sum=gain(1),master=gain(0);
+   const room=ac.createConvolver();room.normalize=false;room.buffer=arena(ac);
+   // Dynamics ahead of the distance fader keep the compressor from undoing a step back.
+   input.connect(mono).connect(eq('highpass',78,0,-2.5)).connect(eq('peaking',285,-2.2,1.05))
+     .connect(eq('peaking',3050,2.65,.8)).connect(compressor).connect(lo).connect(hi).connect(distance);
+   distance.connect(sum);
+   distance.connect(eq('highpass',175,0,-3)).connect(eq('lowpass',5300,0,-3)).connect(room).connect(send).connect(sum);
+   // Bounded, near-linear soft knee for unexpected peaks. No delay on the direct path.
+   const ceiling=ac.createWaveShaper(),curve=new Float32Array(4097);
+   for(let i=0;i<curve.length;i++){
+     const x=i/2048-1,a=Math.abs(x);
+     curve[i]=a<=.45?x:Math.sign(x)*(.45+.36*Math.tanh((a-.45)/.36));
+   }
+   ceiling.curve=curve;
+   const analyser=ac.createAnalyser();analyser.fftSize=1024;
+   const block=new Float32Array(analyser.fftSize);
+   sum.connect(master).connect(ceiling).connect(analyser).connect(ac.destination);
+   const last=new Map();
+   function aim(p,n,tau=.025){
+     if(Math.abs((last.get(p)??-1000)-n)<.0002)return;
+     p.setTargetAtTime(n,ac.currentTime,tau);last.set(p,n);
+   }
+   let amount=0,enabled=true,starting=true;
+   function setOutput(){
+     aim(master.gain,enabled?amount:0,starting ? .2 : enabled ? .055 : .008);starting=false;
+   }
+   return {
+     set(level,echo){
+       amount=4.45*(clamp(level,0,100)/100)**2;
+       aim(send.gain,clamp(echo,0,100)/36);
+       setOutput();
+     },
+     track(p){
+       aim(distance.gain,p.gain);aim(lo.gain,p.warmth,.045);aim(hi.gain,p.air,.045);
+     },
+     audible(value){enabled=value;setOutput()},
+     level(){
+       analyser.getFloatTimeDomainData(block);
+       let energy=0;
+       for(let i=0;i<block.length;i++)energy+=block[i]*block[i];
+       return clamp((20*Math.log10(sqrt(energy/block.length)+1e-6)+56)/54,0,1);
+     },
+     cut(){input.disconnect();master.gain.cancelScheduledValues(ac.currentTime);master.gain.value=0;analyser.disconnect()}
+   };
+ }
+ window.BloomPA={arena,pickup,mixGraph};
 })();

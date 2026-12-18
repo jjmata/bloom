@@ -49,5 +49,7 @@ function step(pos,dx,dz){
  }
  return pos;
 }
-G.BloomCam={norm,cross,view,multiply,projection,startCamera,onStage,step,look};
+const mic={z:-9.16,slope:.35,ball:.105};
+mic.center=[0,1.5+mic.ball*sin(mic.slope),mic.z-mic.ball*cos(mic.slope)];
+G.BloomCam={mic,norm,cross,view,multiply,projection,startCamera,onStage,step,look};
 })(globalThis);

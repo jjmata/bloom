@@ -34,6 +34,10 @@
  <h1><svg><use href="#iris"/></svg>Bloom</h1>
  <div class="icons">
   <button id="vr" class="disc" hidden aria-label="Enter VR" title="Enter VR"><svg><use href="#vrIcon"/></svg><span id="xrLabel">Enter VR</span></button>
+  <div id="voiceGroup">
+   <button id="voice" title="Stage mic (V)" aria-haspopup="dialog" aria-controls="mix"><svg><use href="#micIcon"/></svg><span id="micName">Mic</span><span id="micMini" hidden><i id="miniFill"></i></span><span id="micRange"></span></button>
+   <button id="micCut" hidden title="Turn off mic (V)" aria-label="Turn off microphone"><svg><path d="M12 2v10M6.6 5.1a9 9 0 1 0 10.8 0"/></svg></button>
+  </div>
   <button id="audio" class="disc" aria-label="Enable audience sound" aria-pressed="false" title="Enable audience sound (M)"><svg><use href="#soundOff"/></svg></button>
   <button id="help" class="disc" aria-label="Stage controls" title="Stage controls (?)"><svg><use href="#helpIcon"/></svg></button>
   <button id="full" class="disc" aria-label="Enter fullscreen" title="Fullscreen (F)"><svg><use href="#expand"/></svg></button>
@@ -55,13 +59,28 @@
 <div id="joystick" hidden><div></div></div>
 <div id="loading" role="status"><svg><use href="#iris"/></svg><span>Lighting the stage…</span></div>
 <div id="msg" role="status" hidden></div>
+<dialog id="mix" aria-labelledby="mixTitle">
+ <div class="row"><h2 id="mixTitle">Stage mic</h2><button id="mixClose" aria-label="Close sound controls" class="disc">×</button></div>
+ <p>Use headphones and start with the volume low. Your voice plays back live on this device. Nothing is recorded or uploaded.</p>
+ <div class="mixStrip">
+  <div class="row"><span><i id="mixLight"></i>Vocal output</span><span id="micDistance">Off</span></div>
+  <div id="meter"><i id="meterFill"></i></div>
+ </div>
+ <label for="level" class="row">PA level <output id="levelVal">62%</output></label>
+ <input id="level" type="range" min="0" max="100" value="62">
+ <label for="echo" class="row">Arena echo <output id="echoVal">36%</output></label>
+ <input id="echo" type="range" min="0" max="100" value="36">
+ <div class="actions"><button id="micMute" hidden>Mute</button><button id="micToggle">Enable mic</button></div>
+ <p id="micState" role="status">Enable the mic to step up to the stand.</p>
+ <p class="xrMic">On Quest, enable the mic before entering VR. Squeeze the right grip to mute or unmute.</p>
+</dialog>
 <dialog id="manual">
  <div class="row"><h2>Stage controls</h2><button id="close" aria-label="Close" class="disc">×</button></div>
  <section id="xrHelp">
  <h3>Quest Browser</h3>
  <p id="xrDetails">Checking VR availability…</p>
  <p id="xrReport" hidden></p>
- <dl><dt>Left stick</dt><dd>Walk</dd><dt>Right stick</dt><dd>Turn 30°</dd><dt>Left trigger</dt><dd>Mic / runway</dd><dt>Right trigger</dt><dd>Change lighting</dd></dl>
+ <dl><dt>Left stick</dt><dd>Walk</dd><dt>Right stick</dt><dd>Turn 30°</dd><dt>Left trigger</dt><dd>Mic / runway</dd><dt>Right trigger</dt><dd>Change lighting</dd><dt>Right grip</dt><dd>Mute / unmute mic</dd></dl>
  </section>
  <p>Select <strong>On stage</strong> for the microphone or <strong>Runway</strong> for a walk along the flowers.</p>
  <dl>
@@ -71,6 +90,7 @@
  <dt>Zoom</dt><dd>Scroll or pinch</dd>
  <dt>Cycle lighting</dt><dd>L</dd>
  <dt>Pause the lights</dt><dd>Space</dd>
+ <dt>Mic settings / turn off</dt><dd>V</dd>
  <dt>Audience sound</dt><dd>M</dd>
  <dt>Hide controls</dt><dd>H</dd>
  </dl>

@@ -6,6 +6,10 @@ Walk a crescent of flowers under the lights of a full arena. Download `index.htm
 
 Open the page over HTTPS in a WebXR browser and choose **Enter VR** when available. Walk with the left stick and turn with the right. The left trigger moves you between the microphone and runway. The right trigger changes the lighting.
 
+## Live microphone
+
+Put on headphones and start with low volume. Select **Mic**, choose **Enable mic** and allow microphone access. Walk toward or away from the stand to change the vocal level. Use the mic panel to adjust PA level and echo. Voice monitoring runs locally.
+
 ## Development
 
 The root [index.html](index.html) is the playable single-file build. Its scripts, styles and four WebP textures are embedded. Edit [src/](src/) and rebuild with Node.js 18 or newer. No packages are required.

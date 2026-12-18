@@ -169,7 +169,7 @@ window.buildRig = function buildRig(api) {
     }
   }
   // The live microphone. The artist stands on its -Z side.
-  const z0=-9.16;
+  const z0=BloomCam.mic.z;
   const column=(ya,yb,r,c,n=18)=>tube([0,ya,z0],[0,yb,z0],r,c,n);
   column(.002,.018,.148,rubber,36);
   column(.018,.028,.146,powder,36);
@@ -188,7 +188,7 @@ window.buildRig = function buildRig(api) {
   tube([-.022,1.439,z0],[.022,1.439,z0],.009,alloy,10);
   tube([-.023,1.439,z0],[.023,1.439,z0],.004,enamel,6);
   tube([0,1.439,z0],[0,1.486,z0],.013,graphite,12);
-  const slope=.35,c=cos(slope),s=sin(slope);
+  const slope=BloomCam.mic.slope,c=cos(slope),s=sin(slope);
   const axis=(d,r=0,ang=0)=>[r*cos(ang),1.5+d*s+r*sin(ang)*c,z0-d*c+r*sin(ang)*s];
   const sleeve=(a,b,r,col,n=20)=>tube(axis(a),axis(b),r,col,n);
   sleeve(-.135,-.089,.0095,rubber);
@@ -199,11 +199,12 @@ window.buildRig = function buildRig(api) {
   sleeve(-.023,.024,.0213,enamel);
   sleeve(.041,.043,.0176,alloy);
   sleeve(.066,.072,.019,steel);
+  api.indicator?.([0,1.391,z0],[0,1.399,z0],.0149);
   sleeve(.072,.077,.021,bright);
   sleeve(.077,.084,.0215,rubber);
   // Basket, metal equator and fine, crossed grille filaments.
   const rr=u=>Math.sqrt(Math.max(.000001,.026*.026-u*u));
-  const ball=.105;
+  const ball=BloomCam.mic.ball;
   for(let i=0;i<23;i++){
     const a=-.022+i*.00206;
     sleeve(ball+a,ball+a+.0021,rr(a+.001),i%2===0?0x64666c:0x868991,28);

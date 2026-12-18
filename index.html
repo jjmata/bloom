@@ -110,6 +110,43 @@ dd{margin:0;text-align:right;color:var(--pink)}
 #xrReport{color:var(--pink)}
 @media(max-width:510px){#vr{font-size:14px;padding:0 12px}#vr svg{display:none}}
 @media(max-width:400px){.top:has(#vr:not([hidden])) h1{font-size:24px}.top:has(#vr:not([hidden])) h1 svg{display:none}}
+#voiceGroup,#mix{border:1px solid #ffffff38;background:#17121edb;box-shadow:0 4px 24px #0c001828;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+#voiceGroup{display:flex;align-items:center;border-radius:32px;height:44px;white-space:nowrap}
+#voice{padding:0 15px;gap:7px;font-size:15px;border-radius:32px;height:100%}
+#voice[aria-pressed=true]{color:#96fcd9;padding-right:8px}
+#voiceGroup:has(#micCut:not([hidden])){border-color:#85e4c478}
+#voice svg{width:18px}
+#micRange{color:white;font-size:13px;font-variant-numeric:tabular-nums}
+#micRange:empty{display:none}
+#micCut{width:40px;height:100%;border-left:1px solid #ffffff22;border-radius:0 40px 40px 0;color:#ffb7cb}
+#micCut svg{width:17px}
+#micMini,#meter{height:6px;border-radius:5px;background:#ffffff24;overflow:hidden;width:42px}
+#meterFill,#miniFill{display:block;background:#84edcc;transform:scaleX(0);transform-origin:left;height:100%;width:100%}
+#mix{width:min(396px,94vw);max-height:93%;margin:auto;padding:24px 26px 20px;border-radius:26px;color:#fff8fc;touch-action:pan-y;overscroll-behavior:contain;background:#191320f2}
+#mix::backdrop{background:#08030c8c}
+#mixClose{height:34px;width:34px;font-size:24px;border:0}
+#mix .mixStrip{padding:15px 15px 17px;border-radius:15px;background:#ffffff0c;font-size:14px;margin-bottom:20px}
+.mixStrip .row>span:first-child{display:flex;align-items:center;gap:8px}
+#mixLight{height:7px;width:7px;background:#877e90;border-radius:100%}
+#mixLight[data-on=true]{background:#84edcc;box-shadow:0 0 12px #84edcc99}
+#micDistance{font-variant-numeric:tabular-nums;color:#eddfeb}
+#meter{width:100%;margin-top:13px;height:8px}
+#mix label{font-size:15px}
+#mix output{color:var(--pink);font-variant-numeric:tabular-nums}
+#mix input{display:block;margin:3px 0 13px;width:100%;height:30px;accent-color:#ffbad5;touch-action:none;cursor:pointer}
+#mix .actions{margin-top:17px}
+#mix .actions button{font-size:16px;padding:13px 8px}
+#mix #micToggle{background:#ffe3ee;color:#21131c;font-weight:620}
+#mix #micToggle[aria-pressed=true]{background:#562638;color:#ffd5e2}
+#mix p{font-size:14px}
+#micState{color:var(--pink);text-align:center;margin:12px 0 4px}
+#mix .xrMic{border-top:1px solid #ffffff1a;color:#d6c9de;margin:16px 0 0;padding-top:13px;font-size:13px}
+@media(max-width:850px),(max-height:540px){#voiceGroup{height:40px}#voice{padding:0 12px}}
+@media(max-width:660px){#micRange,#micMini{display:none}#voice{font-size:14px;padding:0 10px;gap:4px}#micCut{width:32px}#vr svg{display:none}}
+@media(max-width:510px){#voiceGroup{height:36px}.top:has(#vr:not([hidden])) h1{font-size:23px}.top:has(#vr:not([hidden])) h1 svg{display:none}#voice svg{display:none}.icons{gap:5px}#vr{padding:0 10px}}
+@media(max-width:410px){.top h1{display:none}.icons{width:100%;justify-content:space-between}#voice{padding:0 9px}#voice svg{display:block}}
+@media(max-width:340px){#voice svg{display:none}.icons{gap:2px}#vr{padding:0 6px}.icons .disc{width:31px;height:32px}}
+@media(max-height:580px){#mix{padding:15px 20px}#mix .mixStrip{padding:10px;margin-bottom:9px}#mix p{margin:7px 0}#mix input{margin:0 0 5px}}
 </style>
 </head>
 <body>
@@ -137,6 +174,10 @@ dd{margin:0;text-align:right;color:var(--pink)}
  <h1><svg><use href="#iris"/></svg>Bloom</h1>
  <div class="icons">
   <button id="vr" class="disc" hidden aria-label="Enter VR" title="Enter VR"><svg><use href="#vrIcon"/></svg><span id="xrLabel">Enter VR</span></button>
+  <div id="voiceGroup">
+   <button id="voice" title="Stage mic (V)" aria-haspopup="dialog" aria-controls="mix"><svg><use href="#micIcon"/></svg><span id="micName">Mic</span><span id="micMini" hidden><i id="miniFill"></i></span><span id="micRange"></span></button>
+   <button id="micCut" hidden title="Turn off mic (V)" aria-label="Turn off microphone"><svg><path d="M12 2v10M6.6 5.1a9 9 0 1 0 10.8 0"/></svg></button>
+  </div>
   <button id="audio" class="disc" aria-label="Enable audience sound" aria-pressed="false" title="Enable audience sound (M)"><svg><use href="#soundOff"/></svg></button>
   <button id="help" class="disc" aria-label="Stage controls" title="Stage controls (?)"><svg><use href="#helpIcon"/></svg></button>
   <button id="full" class="disc" aria-label="Enter fullscreen" title="Fullscreen (F)"><svg><use href="#expand"/></svg></button>
@@ -158,13 +199,28 @@ dd{margin:0;text-align:right;color:var(--pink)}
 <div id="joystick" hidden><div></div></div>
 <div id="loading" role="status"><svg><use href="#iris"/></svg><span>Lighting the stage…</span></div>
 <div id="msg" role="status" hidden></div>
+<dialog id="mix" aria-labelledby="mixTitle">
+ <div class="row"><h2 id="mixTitle">Stage mic</h2><button id="mixClose" aria-label="Close sound controls" class="disc">×</button></div>
+ <p>Use headphones and start with the volume low. Your voice plays back live on this device. Nothing is recorded or uploaded.</p>
+ <div class="mixStrip">
+  <div class="row"><span><i id="mixLight"></i>Vocal output</span><span id="micDistance">Off</span></div>
+  <div id="meter"><i id="meterFill"></i></div>
+ </div>
+ <label for="level" class="row">PA level <output id="levelVal">62%</output></label>
+ <input id="level" type="range" min="0" max="100" value="62">
+ <label for="echo" class="row">Arena echo <output id="echoVal">36%</output></label>
+ <input id="echo" type="range" min="0" max="100" value="36">
+ <div class="actions"><button id="micMute" hidden>Mute</button><button id="micToggle">Enable mic</button></div>
+ <p id="micState" role="status">Enable the mic to step up to the stand.</p>
+ <p class="xrMic">On Quest, enable the mic before entering VR. Squeeze the right grip to mute or unmute.</p>
+</dialog>
 <dialog id="manual">
  <div class="row"><h2>Stage controls</h2><button id="close" aria-label="Close" class="disc">×</button></div>
  <section id="xrHelp">
  <h3>Quest Browser</h3>
  <p id="xrDetails">Checking VR availability…</p>
  <p id="xrReport" hidden></p>
- <dl><dt>Left stick</dt><dd>Walk</dd><dt>Right stick</dt><dd>Turn 30°</dd><dt>Left trigger</dt><dd>Mic / runway</dd><dt>Right trigger</dt><dd>Change lighting</dd></dl>
+ <dl><dt>Left stick</dt><dd>Walk</dd><dt>Right stick</dt><dd>Turn 30°</dd><dt>Left trigger</dt><dd>Mic / runway</dd><dt>Right trigger</dt><dd>Change lighting</dd><dt>Right grip</dt><dd>Mute / unmute mic</dd></dl>
  </section>
  <p>Select <strong>On stage</strong> for the microphone or <strong>Runway</strong> for a walk along the flowers.</p>
  <dl>
@@ -174,6 +230,7 @@ dd{margin:0;text-align:right;color:var(--pink)}
  <dt>Zoom</dt><dd>Scroll or pinch</dd>
  <dt>Cycle lighting</dt><dd>L</dd>
  <dt>Pause the lights</dt><dd>Space</dd>
+ <dt>Mic settings / turn off</dt><dd>V</dd>
  <dt>Audience sound</dt><dd>M</dd>
  <dt>Hide controls</dt><dd>H</dd>
  </dl>
@@ -233,7 +290,9 @@ function step(pos,dx,dz){
  }
  return pos;
 }
-G.BloomCam={norm,cross,view,multiply,projection,startCamera,onStage,step,look};
+const mic={z:-9.16,slope:.35,ball:.105};
+mic.center=[0,1.5+mic.ball*sin(mic.slope),mic.z-mic.ball*cos(mic.slope)];
+G.BloomCam={mic,norm,cross,view,multiply,projection,startCamera,onStage,step,look};
 })(globalThis);
 
 </script><script>
@@ -408,7 +467,7 @@ window.buildRig = function buildRig(api) {
     }
   }
   // The live microphone. The artist stands on its -Z side.
-  const z0=-9.16;
+  const z0=BloomCam.mic.z;
   const column=(ya,yb,r,c,n=18)=>tube([0,ya,z0],[0,yb,z0],r,c,n);
   column(.002,.018,.148,rubber,36);
   column(.018,.028,.146,powder,36);
@@ -427,7 +486,7 @@ window.buildRig = function buildRig(api) {
   tube([-.022,1.439,z0],[.022,1.439,z0],.009,alloy,10);
   tube([-.023,1.439,z0],[.023,1.439,z0],.004,enamel,6);
   tube([0,1.439,z0],[0,1.486,z0],.013,graphite,12);
-  const slope=.35,c=cos(slope),s=sin(slope);
+  const slope=BloomCam.mic.slope,c=cos(slope),s=sin(slope);
   const axis=(d,r=0,ang=0)=>[r*cos(ang),1.5+d*s+r*sin(ang)*c,z0-d*c+r*sin(ang)*s];
   const sleeve=(a,b,r,col,n=20)=>tube(axis(a),axis(b),r,col,n);
   sleeve(-.135,-.089,.0095,rubber);
@@ -438,11 +497,12 @@ window.buildRig = function buildRig(api) {
   sleeve(-.023,.024,.0213,enamel);
   sleeve(.041,.043,.0176,alloy);
   sleeve(.066,.072,.019,steel);
+  api.indicator?.([0,1.391,z0],[0,1.399,z0],.0149);
   sleeve(.072,.077,.021,bright);
   sleeve(.077,.084,.0215,rubber);
   // Basket, metal equator and fine, crossed grille filaments.
   const rr=u=>Math.sqrt(Math.max(.000001,.026*.026-u*u));
-  const ball=.105;
+  const ball=BloomCam.mic.ball;
   for(let i=0;i<23;i++){
     const a=-.022+i*.00206;
     sleeve(ball+a,ball+a+.0021,rr(a+.001),i%2===0?0x64666c:0x868991,28);
@@ -502,7 +562,7 @@ function program(vs,fs){
   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));gl.attachShader(p,s);
  }
  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
- const u={};for(const k of ['vp','eye','clock','pink','blue','gold','beams[0]','lamp[0]','screen','foliage','pit','meadow','mode'])u[k]=gl.getUniformLocation(p,k);
+ const u={};for(const k of ['micLight','vp','eye','clock','pink','blue','gold','beams[0]','lamp[0]','screen','foliage','pit','meadow','mode'])u[k]=gl.getUniformLocation(p,k);
  return {p,u};
 }
 function mesh(data,format,dynamic=false){
@@ -577,6 +637,7 @@ in vec2 uv;
 in vec3 w,n,col;
 flat in int type;
 uniform sampler2D screen,foliage,pit,meadow;
+uniform vec3 micLight;
 out vec4 finalColor;
 float noise(vec2 p){
  vec2 i=floor(p),a=fract(p);a=a*a*(3.-2.*a);
@@ -637,7 +698,7 @@ void main(){
  vec3 v=normalize(eye-w);
  float dist=distance(w,eye);
  vec3 c=vec3(0.);
- if(type==8){
+ if(type==9){c=micLight;}else if(type==8){
     // Shadowed heads and shoulders fill the ground plane beneath the standing rows.
     vec2 tile=w.xz*vec2(2.3,2.1);
     vec2 g=floor(tile),q=fract(tile)-.5;
@@ -733,7 +794,12 @@ const flares=[];
 function star(p,size,color,strength=1,twinkle=0){
  flares.push(...p,size,...color,strength,twinkle)
 }
-buildRig({tube,box,light});
+buildRig({tube,box,light,indicator:(a,b,r)=>tube(a,b,r,0x20212b,24,9)});
+const micLight=new Float32Array([.095,.09,.11]);
+function setMic(on,level=0){
+ const n=.58+level*1.4;
+ micLight.set(on===1?[.22*n,n,.73*n]:on===-1?[1.2,.14,.27]:[.095,.09,.11]);
+}
 // Vertical drapery and the shadowed void in place of the video wall.
 quad([-15,12.24,-17.83],[15,12.24,-17.83],[15,-2.3,-17.83],[-15,-2.3,-17.83],white,7);
 for(let x=-46;x<46;x+=4)for(let z=-46;z<46;z+=4){
@@ -1052,7 +1118,7 @@ function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=tr
  }
  gl.depthMask(true);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
  if(clear){gl.clearColor(.018,.012,.034,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
- let u=use(surface);gl.uniform1f(u.mode,immersive?1:0);
+ let u=use(surface);gl.uniform3fv(u.micLight,micLight);gl.uniform1f(u.mode,immersive?1:0);
  gl.uniform1i(u.screen,0);gl.uniform1i(u.foliage,1);gl.uniform1i(u.pit,2);gl.uniform1i(u.meadow,3);
  draw(hard);draw(fixtures);if(eye[1]>19)draw(floorCrowd);else draw(house);draw(garden);
  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false);
@@ -1061,7 +1127,7 @@ function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=tr
  draw(glitter,gl.POINTS);draw(lights,gl.POINTS);
  gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null)
 }
-return {render,moods};
+return {render,moods,setMic};
 };
 
 
@@ -1221,7 +1287,12 @@ return {render,moods};
     launch(reactions(31.8), .49);
   }
 
+  let vocalOn=false;
   window.hall = {
+    vocal(live){
+      vocalOn=live;
+      if(out&&on)out.gain.setTargetAtTime(live ? .35 : .86,ac.currentTime,.13);
+    },
     set(value) {
       if (!ac && !value) return false;
       try {
@@ -1232,7 +1303,7 @@ return {render,moods};
         if (on) ac.resume().catch(() => {});
         const time = ac.currentTime;
         out.gain.cancelScheduledValues(time);
-        out.gain.setTargetAtTime(on ? .86 : 0, time, on ? .135 : .038);
+        out.gain.setTargetAtTime(on ? (vocalOn ? .35 : .86) : 0, time, on ? .135 : .038);
         if (!on) suspendTimer = setTimeout(() => {
           if (!on) ac.suspend().catch(() => {});
         }, 255);
@@ -1253,6 +1324,119 @@ return {render,moods};
       s.start();
     }
   };
+})();
+
+
+// Local stage monitor. The input is never attached to a recorder or network sink.
+(() => {
+ 'use strict';
+ const {min,max,hypot,cos,sin,exp,sqrt}=Math;
+ const clamp=(v,lo,hi)=>max(lo,min(hi,v));
+ const rig=BloomCam.mic;
+ // Split the first reflections, then diffuse the decay into the upper stands.
+ // Keeping delay taps in the impulse response avoids a recirculating delay line.
+ function arena(ac){
+   const rate=ac.sampleRate, b=ac.createBuffer(2,Math.ceil(1.55*rate),rate);
+   let state=5932;
+   const noise=()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/2147483648-1};
+   const arrivals=[
+     [[.022,.062],[.039,-.044],[.055,.054],[.083,.039],[.117,.105],[.196,-.03],[.241,.017]],
+     [[.029,.055],[.042,.051],[.062,-.044],[.091,.041],[.129,.095],[.183,.034],[.233,-.022]]
+   ];
+   for(let c=0;c<2;c++){
+     const a=b.getChannelData(c);let power=0;
+     for(let i=Math.floor(.045*rate);i<a.length;i++){
+       const t=i/rate-.045, n=noise()*min(1,t/.045)*exp(-4.75*t);
+       a[i]=n;power+=n*n;
+     }
+     const k=.168/sqrt(power);
+     for(let i=0;i<a.length;i++)a[i]*=k;
+     for(const [t,g] of arrivals[c])a[Math.round(t*rate)]+=g;
+   }
+   return b;
+ }
+ // Rigid eye-to-mouth offset. WebXR supplies the full head basis, including roll.
+ function pickup(eye,yaw,pitch,head,heading=0){
+   let fx,fy,fz,ux,uy,uz;
+   if(head){
+     const c=cos(heading),s=sin(heading);
+     fx=-head[8]*c+head[10]*s;fy=-head[9];fz=-head[8]*s-head[10]*c;
+     ux=head[4]*c-head[6]*s;uy=head[5];uz=head[4]*s+head[6]*c;
+   }else{
+     fx=sin(yaw)*cos(pitch);fy=sin(pitch);fz=-cos(yaw)*cos(pitch);
+     ux=-sin(yaw)*sin(pitch);uy=cos(pitch);uz=cos(yaw)*sin(pitch);
+   }
+   const x=eye[0]+.092*fx-.105*ux-rig.center[0];
+   const y=eye[1]+.092*fy-.105*uy-rig.center[1];
+   const z=eye[2]+.092*fz-.105*uz-rig.center[2];
+   const d=hypot(x,y,z),inv=1/max(.01,d);
+   const facing=clamp(-(x*fx+y*fy+z*fz)*inv,-1,1);
+   const axis=clamp((y*sin(rig.slope)-z*cos(rig.slope))*inv,-1,1);
+   const near=clamp((d-.075)/.16,0,1);
+   const off=near*(1-(.64+.36*facing)*(.61+.39*axis));
+   const falloff=1/sqrt(1+(d/.435)**2.54);
+   const fade=clamp((7-d)/3,0,1);
+   return {d,gain:falloff*(1-off)*fade*fade*(3-2*fade),
+     warmth:3.5*exp(-d/.37),air:1.4-4.5*off-3.2*min(1,d/3)};
+ }
+ function mixGraph(ac,stream){
+   const input=ac.createMediaStreamSource(stream);
+   function gain(amount){const n=ac.createGain();n.gain.value=amount;return n}
+   function eq(type,hz,db=0,q=.8){
+     const n=ac.createBiquadFilter();n.type=type;n.frequency.value=hz;
+     n.Q.value=q;n.gain.value=db;return n;
+   }
+   const mono=gain(1.5);mono.channelCount=1;mono.channelCountMode='explicit';
+   const lo=eq('lowshelf',170),hi=eq('highshelf',5700);
+   const compressor=ac.createDynamicsCompressor();
+   compressor.threshold.value=-25;compressor.knee.value=13;compressor.ratio.value=3.5;
+   compressor.attack.value=.004;compressor.release.value=.145;
+   const distance=gain(0),send=gain(0),sum=gain(1),master=gain(0);
+   const room=ac.createConvolver();room.normalize=false;room.buffer=arena(ac);
+   // Dynamics ahead of the distance fader keep the compressor from undoing a step back.
+   input.connect(mono).connect(eq('highpass',78,0,-2.5)).connect(eq('peaking',285,-2.2,1.05))
+     .connect(eq('peaking',3050,2.65,.8)).connect(compressor).connect(lo).connect(hi).connect(distance);
+   distance.connect(sum);
+   distance.connect(eq('highpass',175,0,-3)).connect(eq('lowpass',5300,0,-3)).connect(room).connect(send).connect(sum);
+   // Bounded, near-linear soft knee for unexpected peaks. No delay on the direct path.
+   const ceiling=ac.createWaveShaper(),curve=new Float32Array(4097);
+   for(let i=0;i<curve.length;i++){
+     const x=i/2048-1,a=Math.abs(x);
+     curve[i]=a<=.45?x:Math.sign(x)*(.45+.36*Math.tanh((a-.45)/.36));
+   }
+   ceiling.curve=curve;
+   const analyser=ac.createAnalyser();analyser.fftSize=1024;
+   const block=new Float32Array(analyser.fftSize);
+   sum.connect(master).connect(ceiling).connect(analyser).connect(ac.destination);
+   const last=new Map();
+   function aim(p,n,tau=.025){
+     if(Math.abs((last.get(p)??-1000)-n)<.0002)return;
+     p.setTargetAtTime(n,ac.currentTime,tau);last.set(p,n);
+   }
+   let amount=0,enabled=true,starting=true;
+   function setOutput(){
+     aim(master.gain,enabled?amount:0,starting ? .2 : enabled ? .055 : .008);starting=false;
+   }
+   return {
+     set(level,echo){
+       amount=4.45*(clamp(level,0,100)/100)**2;
+       aim(send.gain,clamp(echo,0,100)/36);
+       setOutput();
+     },
+     track(p){
+       aim(distance.gain,p.gain);aim(lo.gain,p.warmth,.045);aim(hi.gain,p.air,.045);
+     },
+     audible(value){enabled=value;setOutput()},
+     level(){
+       analyser.getFloatTimeDomainData(block);
+       let energy=0;
+       for(let i=0;i<block.length;i++)energy+=block[i]*block[i];
+       return clamp((20*Math.log10(sqrt(energy/block.length)+1e-6)+56)/54,0,1);
+     },
+     cut(){input.disconnect();master.gain.cancelScheduledValues(ac.currentTime);master.gain.value=0;analyser.disconnect()}
+   };
+ }
+ window.BloomPA={arena,pickup,mixGraph};
 })();
 
 </script><script>
@@ -1283,8 +1467,138 @@ function stop(){
  pointers.clear();keys.clear();stick=null;stickX=stickY=vx=vz=0;
  $('joystick').firstElementChild.style.transform='';
 }
+// The mic is armed only from the sound check, before entering VR.
+const mix=$('mix'),micButton=$('voice'),power=$('micToggle'),level=$('level'),echo=$('echo');
+const micState=$('micState'),range=$('micRange'),readout=$('micDistance');
+let voice=null,waiting=null,muted=false,meter=0,lastText='',lastMeterAt=-1,blocked=false;
+function setMicLamp(on,amount=0){
+ scene.setMic?.(on,amount);
+}
+function voiceDisplay(){
+ const on=!!voice,active=on&&!muted;
+ power.textContent=waiting?'Cancel':on?'Turn off mic':'Enable mic';
+ power.setAttribute('aria-pressed',String(on));
+ micButton.setAttribute('aria-label',on?'Live mic settings':'Stage microphone settings');
+ micButton.setAttribute('aria-pressed',String(on));
+ $('micName').textContent=on?(muted?'Muted':'Live'):'Mic';
+ $('micCut').hidden=!on;
+ $('micMini').hidden=!on;
+ $('mixLight').setAttribute('data-on',String(active));
+ $('micMute').hidden=!on;
+ $('micMute').textContent=muted?'Unmute':'Mute';
+ if(!on){
+  range.textContent='';readout.textContent='Off';lastText='';
+  $('meterFill').style.transform='scaleX(0)';
+ }
+ setMicLamp(on?(active?1:-1):0);dirty=true;
+ hall.vocal?.(active);
+}
+function setMix(){
+ const volume=Number(level.value),depth=Number(echo.value);
+ $('levelVal').textContent=volume+'%';$('echoVal').textContent=depth+'%';
+ if(voice)voice.graph.set(volume,depth);
+}
+function release(v){
+ if(!v)return;
+ if(v.stream)for(const t of v.stream.getTracks())t.stop();
+ try{v.graph?.cut()}catch{}
+ if(v.ac&&v.ac.state!=='closed')v.ac.close().catch(()=>{});
+}
+function micOff(message='Microphone off.'){
+ const old=voice||waiting;
+ voice=waiting=null;meter=0;muted=false;blocked=false;
+ release(old);voiceDisplay();micState.textContent=message;
+}
+function setAudible(){
+ if(!voice)return;
+ const listen=!muted&&!blocked;
+ for(const t of voice.stream.getAudioTracks())t.enabled=listen;
+ voice.graph.audible(listen);meter=0;
+}
+function muteMic(){
+ if(!voice)return;
+ muted=!muted;setAudible();voiceDisplay();
+ micState.textContent=muted?'Mic muted. Unmute to hear yourself again.':'Live monitoring is on.';
+}
+function sampleVoice(now,eye,pitch,head,heading){
+ if(!voice)return;
+ const p=BloomPA.pickup(eye,cam.yaw,pitch,head,heading);
+ voice.graph.track(p);
+ if(now-lastMeterAt<34&&now>=lastMeterAt)return;
+ lastMeterAt=now;
+ meter=muted||blocked?0:max(voice.graph.level(),meter*.81);
+ const scaled='scaleX('+meter.toFixed(3)+')';
+ $('meterFill').style.transform=scaled;$('miniFill').style.transform=scaled;
+ const str=p.d<1?Math.round(p.d*100)+' cm':p.d.toFixed(1)+' m';
+ if(str!==lastText){
+  lastText=str;range.textContent=str;readout.textContent=str+' from mic';
+ }
+ setMicLamp(muted||blocked?-1:1,meter);
+ if(!playing)dirty=true;
+}
+function micMessage(err){
+ if(err.name==='NotAllowedError'||err.name==='SecurityError')return 'Mic access was blocked. Allow microphone access in the browser and headset settings. If local files are restricted, open this page over HTTPS.';
+ if(err.name==='NotFoundError')return 'No microphone found. Connect or enable a microphone and try again.';
+ if(err.name==='NotReadableError'||err.name==='AbortError')return 'The mic is busy. Close other apps using it and try again.';
+ return 'Could not start live audio. Check your microphone and audio output, then try again.';
+}
+function closeMix(){
+ if(waiting)micOff('Microphone request canceled.');
+ if(mix.open)mix.close();
+}
+function openMix(){
+ stop();if(box.open)box.close();
+ if(!mix.open)mix.showModal();
+}
+async function toggleMic(){
+ if(voice||waiting){micOff();return}
+ const Audio=window.AudioContext||window.webkitAudioContext;
+ if(!navigator.mediaDevices?.getUserMedia||!Audio){
+   micState.textContent='Microphone access is unavailable in this view. Try a full browser with mic permission or open this file over HTTPS.';
+   return;
+ }
+ const task={};waiting=task;voiceDisplay();micState.textContent='Allow the microphone when your browser asks.';
+ try{
+   const ac=task.ac=new Audio({latencyHint:'interactive'});
+   const resumed=ac.resume().then(()=>true,()=>false);
+   const capture=await navigator.mediaDevices.getUserMedia({
+     video:false,audio:{channelCount:{ideal:1},echoCancellation:{ideal:true},autoGainControl:{ideal:false},
+     noiseSuppression:{ideal:false},latency:{ideal:.01}}
+   });
+   if(waiting!==task){capture.getTracks().forEach(t=>t.stop());return}
+   task.stream=capture;
+   const track=capture.getAudioTracks()[0];
+   if(!track||track.readyState==='ended')throw new Error('Capture ended');
+   track.addEventListener('ended',()=>{
+     if(voice===task||waiting===task){micOff('Microphone disconnected.');tell('Microphone disconnected')}
+   });
+   if(!await resumed)throw new Error('Audio suspended');
+   if(waiting!==task)return;
+   if(document.hidden&&!session){micOff();return}
+   task.graph=BloomPA.mixGraph(ac,capture);
+   voice=task;waiting=null;muted=blocked=false;meter=0;
+   choose(1);setMix();voiceDisplay();sampleVoice(performance.now(),cam.eye,cam.pitch);
+   micState.textContent='Live monitoring is on. Step away to hear the change.';
+   closeMix();tell('Mic live · Step back to fade out');
+ }catch(e){
+   if(waiting===task||voice===task)micOff(micMessage(e));
+ }
+}
+micButton.onclick=openMix;
+$('mixClose').onclick=closeMix;
+mix.addEventListener('cancel',()=>{if(waiting)micOff('Microphone request canceled.')});
+$('micCut').onclick=()=>{micOff();tell('Microphone off')};
+$('micMute').onclick=muteMic;power.onclick=toggleMic;
+level.oninput=echo.oninput=setMix;
+window.addEventListener('pagehide',()=>{if(voice||waiting)micOff()});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&!session&&!busy&&(voice||waiting))micOff('Microphone off while the page is hidden.');
+});
+setMix();voiceDisplay();
+
 function choose(n){
  stop();view=n;cam=C.startCamera(n,aspect);walking=n===1||n===2;
+ if(voice&&n===1)cam=C.look([.045,1.63,-9.665],[-.66,.32,2.6],74);
  cam.baseFov=cam.fov;cam.y=cam.eye[1];
  if(!walking){
    cam.center=n===0?[0,1.69,-3.4]:[0,0,-4.52];
@@ -1322,7 +1636,9 @@ function rotate(dx,dy){
 }
 function zoom(f){cam.fov=clamp(cam.fov*f,max(22,cam.baseFov*.44),min(129,cam.baseFov*1.39));dirty=true}
 function move(dt,x,z,yaw=cam.yaw,vr=false){
- const speed=(vr?1.6:keys.has('ShiftLeft')||keys.has('ShiftRight')?4.25:2.28)/max(1,hypot(x,z));
+ const gap=voice?hypot(cam.eye[0],cam.eye[2]-C.mic.center[2]):4;
+ const fine=voice&&gap<1.1 ? .42+.58*clamp((gap-.4)/.7,0,1) : 1;
+ const speed=fine*(vr?1.6:keys.has('ShiftLeft')||keys.has('ShiftRight')?4.25:2.28)/max(1,hypot(x,z));
  const fade=1-Math.exp(-dt*13);
  vx+=((x*cos(yaw)+z*sin(yaw))*speed-vx)*fade;
  vz+=((x*sin(yaw)-z*cos(yaw))*speed-vz)*fade;
@@ -1352,6 +1668,7 @@ function update(now){
  const dx=held('ArrowRight')-held('ArrowLeft'),dy=held('ArrowUp')-held('ArrowDown');
  if(dx||dy)rotate(dx*dt*1.51,dy*dt*1.23);
  if(walking)move(dt,held('KeyD')-held('KeyA')+stickX,held('KeyW')-held('KeyS')-stickY);
+ if(voice)sampleVoice(now,cam.eye,cam.pitch);
  lightTick(dt);
  if(!dirty&&!playing)return;
  const vp=C.multiply(C.projection(cam.fov,aspect),C.view(cam.eye,cam.yaw,cam.pitch));
@@ -1440,6 +1757,13 @@ viewButtons.forEach((b,n)=>b.onclick=()=>choose(n));
 lights.forEach((b,i)=>b.onclick=()=>cue(i));
 window.addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey||session)return;
+ if(e.code==='KeyV'&&!e.repeat){
+  e.preventDefault();
+  if(voice||waiting){micOff();tell('Microphone off')}
+  else if(mix.open)closeMix();else openMix();
+  return;
+ }
+ if(mix.open)return;
  if(box.open){if(e.key==='?')toggleHelp();return}
  const k=e.code;
  if(k==='Space'||k.startsWith('Arrow'))e.preventDefault();
@@ -1458,7 +1782,7 @@ window.addEventListener('keyup',e=>keys.delete(e.code));
 window.addEventListener('blur',stop);
 document.addEventListener('visibilitychange',()=>{stop();dirty=true;last=performance.now();if(sound)hall.set(!document.hidden||!!session)});
 window.addEventListener('resize',()=>{if(!session)layout()});
-canvas.onwebglcontextlost=e=>{e.preventDefault();alive=false;fatal('Restoring stage lighting…')};
+canvas.onwebglcontextlost=e=>{e.preventDefault();if(voice||waiting)micOff();alive=false;fatal('Restoring stage lighting…')};
 canvas.onwebglcontextrestored=()=>{scene=createBloom(gl,images);alive=dirty=true;$('loading').hidden=true};
 layout();choose(0);$('loading').hidden=true;
 pageFrame=requestAnimationFrame(update);
@@ -1492,6 +1816,7 @@ async function checkVR(){
 function resetTracking(){previous=null;last=0;vx=vz=0;snap=false;anchor=true}
 function endVR(s){
  if(session!==s)return;
+ if(voice||waiting)micOff('Mic off after leaving VR.');
  session=null;space=null;resetTracking();stop();
  gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  last=performance.now();layout(false);samples=work=0;
@@ -1524,7 +1849,13 @@ vr.onclick=async()=>{
   if(session!==s)return;
   space=room;lift=0;
   space.addEventListener('reset',()=>{if(session===s)resetTracking()});
-  s.addEventListener('visibilitychange',()=>{if(session===s){last=0;previous=null;vx=vz=0;snap=false}});
+  s.addEventListener('squeezestart',e=>{
+   if(session===s&&s.visibilityState==='visible'&&e.inputSource.handedness==='right')muteMic();
+  });
+  s.addEventListener('visibilitychange',()=>{if(session===s){
+    if(s.visibilityState==='hidden'&&voice)micOff('Mic off while the headset is inactive.');
+    if(voice){blocked=s.visibilityState!=='visible';setAudible()}
+    last=0;previous=null;vx=vz=0;snap=false}});
   s.addEventListener('selectstart',e=>{
    if(session!==s||s.visibilityState==='hidden'||s.visibilityState==='visible-blurred')return;
    if(e.inputSource.handedness==='left'){choose(view===1?2:1);resetTracking()}
@@ -1539,7 +1870,7 @@ vr.onclick=async()=>{
   issue=denied?'VR permission was declined. Allow VR for this page, then try Enter VR again.':
    'Could not start VR ('+(e.name||'startup error')+'). Try opening the file in Quest Browser over HTTPS.';
   if(s&&session===s){try{await s.end()}catch{}endVR(s)}
-  else{busy=false;vr.disabled=false;info.textContent=issue;tell(issue)}
+  else{busy=false;if(document.hidden&&voice)micOff();vr.disabled=false;info.textContent=issue;tell(issue)}
  }
 };
 function xrFrame(now,frame){
@@ -1555,7 +1886,7 @@ function xrFrame(now,frame){
 function paintXR(now,frame){
  const s=frame.session,layer=s.renderState.baseLayer;
  const pose=frame.getViewerPose(space);
- if(!pose||!layer){previous=null;last=0;vx=vz=0;return}
+ if(!pose||!layer){if(voice&&!blocked){blocked=true;setAudible()}previous=null;last=0;vx=vz=0;return}
  const dt=last?clamp((now-last)*.001,0,.048):0;last=now;
  lightTick(dt);
  const h=pose.transform.matrix,px=h[12],py=h[13],pz=h[14];
@@ -1580,6 +1911,11 @@ function paintXR(now,frame){
  if(Math.abs(turn)<.28)snap=false;
  cam.yaw=heading+localYaw;
  move(dt,Math.abs(dx)>.15?dx:0,Math.abs(dy)>.15?dy:0,cam.yaw,true);
+ if(voice){
+  const suspend=s.visibilityState==='visible-blurred';
+  if(suspend!==blocked){blocked=suspend;setAudible()}
+  sampleVoice(now,[cam.eye[0],py+lift,cam.eye[2]],0,h,heading);
+ }
  const cs=cos(heading),sn=sin(heading);
  const origin=[cam.eye[0]-px*cs+pz*sn,lift,cam.eye[2]-px*sn-pz*cs];
  const base=C.view(origin,heading,0);
