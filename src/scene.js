@@ -1,0 +1,579 @@
+// BLOOM · geometry is in metres. One reference space for light cues, walks and stereo.
+window.createBloom=function(gl,images){
+'use strict';
+const {PI,sin,cos,min,max,abs,hypot,atan2}=Math, TAU=2*PI,arc=TAU/3;
+const {norm,cross}=BloomCam;
+let seed=765435;
+function random(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
+const rnd=(a,b)=>a+(b-a)*random();
+const add=(a,b,t=1)=>[a[0]+b[0]*t,a[1]+b[1]*t,a[2]+b[2]*t];
+const diff=(a,b)=>add(a,b,-1);
+const rgb=c=>[(c>>16)/255,((c>>8)&255)/255,(c&255)/255];
+const point=(r,a,y=0)=>[r*sin(a),y,-r*cos(a)];
+const texture=gl.TEXTURE_2D;
+for(let i=0;i<4;i++){
+ gl.activeTexture(gl.TEXTURE0+i);
+ const t=gl.createTexture();gl.bindTexture(texture,t);
+ gl.texImage2D(texture,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,images[i]);
+ gl.generateMipmap(texture);
+ gl.texParameteri(texture,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ gl.texParameteri(texture,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.texParameteri(texture,gl.TEXTURE_WRAP_T,i===3?gl.REPEAT:gl.CLAMP_TO_EDGE);
+}
+function program(vs,fs){
+ const p=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+  const s=gl.createShader(type);gl.shaderSource(s,'#version 300 es\nprecision highp float; precision highp int;\n'+src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));gl.attachShader(p,s);
+ }
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+ const u={};for(const k of ['vp','eye','clock','pink','blue','gold','beams[0]','lamp[0]','screen','foliage','pit','meadow','mode'])u[k]=gl.getUniformLocation(p,k);
+ return {p,u};
+}
+function mesh(data,format,dynamic=false){
+ const vao=gl.createVertexArray(),buf=gl.createBuffer();
+ gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+ const stride=format.reduce((a,b)=>a+b,0);
+ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);
+ let offset=0;
+ format.forEach((n,i)=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,stride*4,offset);offset+=4*n});
+ gl.bindVertexArray(null);
+ return {vao,buf,count:data.length/stride};
+}
+function draw(m,primitive=gl.TRIANGLES){
+ gl.bindVertexArray(m.vao);gl.drawArrays(primitive,0,m.count)
+}
+const shared=`
+uniform mat4 vp;
+uniform vec3 eye,pink,blue,gold;
+uniform float clock;
+uniform vec4 beams[12];
+uniform vec4 lamp[12];
+vec3 cue(int id){
+ if(id%3==0)return pink;
+ if(id%3==1)return gold;
+ return blue;
+}
+float sat(float x){return clamp(x,0.,1.);}
+float hash(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+vec3 pool(vec2 p){
+ vec3 m=vec3(.0);
+ for(int i=0;i<12;i++){
+   vec2 diff=beams[i].xz-p;
+   float d=dot(diff,diff)*beams[i].w;
+   m+=cue(i)*(.52*exp(-d)+.17/(1.+d));
+ }
+ return m;
+}
+vec3 exposure(vec3 c){return c/(.88+.33*c);}
+`;
+const surfaceVS=shared+`
+layout(location=0) in vec3 pos;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 attr;
+layout(location=3) in vec3 tint;
+layout(location=4) in float kind;
+out vec2 uv;
+out vec3 w,n,col;
+flat out int type;
+void main(){
+ type=int(kind+.5);uv=attr;n=normal;col=tint;w=pos;
+ if(type==4){
+   float wt=clamp(pos.y,0.,1.);
+   w.x+=wt*.032*sin(1.26*clock+pos.x+pos.z*.5);
+   w.z+=wt*.028*sin(.8*clock+pos.z*.8);
+   n=pool(w.xz);
+ }
+ if(type==6){
+   if(eye.y>19.){gl_Position=vec4(0.,0.,2.,1.);return;}
+   w.y+=.043*cos(pos.x*3.+pos.z*1.5+clock*2.15);
+ }
+ if(eye.y>19.&&type==0&&w.y>8.){gl_Position=vec4(0.,0.,2.,1.);return;}
+ gl_Position=vp*vec4(w,1.);
+}`;
+const surfaceFS=shared+`
+in vec2 uv;
+in vec3 w,n,col;
+flat in int type;
+uniform sampler2D screen,foliage,pit,meadow;
+out vec4 finalColor;
+float noise(vec2 p){
+ vec2 i=floor(p),a=fract(p);a=a*a*(3.-2.*a);
+ return mix(mix(hash(i),hash(i+vec2(1,0)),a.x),mix(hash(i+vec2(0,1)),hash(i+1.),a.x),a.y);
+}
+vec3 stage(vec3 v){
+ vec2 p=w.xz;
+ float r=length(p);
+ vec2 tiles= r<10.42 && p.y>-10.3?vec2(atan(p.x,-p.y)*7.6394,(r-8.4)*1.02):p*.8;
+ vec2 t=abs(fract(tiles)-.5);
+ vec2 edge=(.5-t)/max(fwidth(tiles),vec2(.00001));
+ float grain=noise(p*vec2(93.,187.));
+ vec3 rd=reflect(-v,vec3(0.,1.,0.));
+ rd=normalize(rd+vec3(.012*(grain-.5),.013*(noise(p*40.)-.5),.005*(grain-.5)));
+ vec3 c=vec3(.035,.030,.047)+.174*pool(p);
+ float fres=.17+.83*pow(1.-sat(v.y),3.);
+ vec3 refl=texture(screen,vec2(atan(rd.x,rd.z)*.63662,.93-rd.y*1.36),3.5).rgb;
+ c+=refl*(.34+.55*fres);
+ for(int i=0;i<12;i++){
+    vec3 L=normalize(lamp[i].xyz-w);
+    float q=max(0.,dot(rd,L));
+    float a=pow(q,1200.)*.92+pow(q,76.)*.17;
+    vec2 d=normalize(rd.xz+vec2(.0001))-normalize(L.xz+vec2(.0001));
+    float streak=exp(-dot(d,d)*1150.-abs(rd.y-L.y)*7.);
+    c+=cue(i)*(a+streak*.97)*(.76+1.19*fres);
+ }
+ // Reflections of the backline footlights flare along the vinyl.
+ vec3 band=normalize(vec3(0.,.87-w.y,-16.56-w.z));
+ float rear=smoothstep(.06,.72,-rd.z);
+ float xx=p.x+(-16.56-p.y)*rd.x/min(-.001,rd.z);
+ float stripe=abs(fract(xx/1.93+.5)-.5);
+ vec3 lampTint=mix(pink,gold,.5+.5*cos(xx*2.18));
+ c+=rear*(.035+.36*exp(-stripe*stripe*58.))*lampTint*exp(-abs(rd.y-band.y)*4.)*(.58+grain*.51);
+ float track=atan(p.x,-p.y);
+ float fall=abs(sin(track*6.+clock*.43));
+ c+=(.028+.102*pow(fall,14.))*mix(blue,pink,sin(track*9.)*.5+.5)*(.72+grain*.34);
+ float rim=abs(r-8.51);
+ c+=pink*.066/(1.+rim*6.);
+ c*=.9+.17*grain+.058*hash(floor(tiles));
+ c*=.57+.43*smoothstep(0.,.97,min(edge.x,edge.y));
+ c+=vec3(.046)*smoothstep(.95,.995,max(t.x,t.y)*2.);
+ float base=length(p-vec2(0,-9.16));
+ c*=.44+.56*smoothstep(.22,.46,base);
+ return c;
+}
+void main(){
+ vec3 v=normalize(eye-w);
+ float dist=distance(w,eye);
+ vec3 c=vec3(0.);
+ if(type==8){
+    // Shadowed heads and shoulders fill the ground plane beneath the standing rows.
+    vec2 tile=w.xz*vec2(2.3,2.1);
+    vec2 g=floor(tile),q=fract(tile)-.5;
+    q+=vec2(hash(g),hash(g*2.4))*.2-.1;
+    float tint=hash(g+5.);
+    float edge=length(q*vec2(1.,1.65));
+    float head=length(q+vec2(.0,.082));
+    c=vec3(.008,.005,.014)+(.35+tint)*(.053+.015*cos(w.x*.39))*mix(pink,blue,tint)*(1.-smoothstep(.33,.62,edge));
+    c+=vec3(.103,.067,.09)*exp(-470.*(head-.24)*(head-.24))*(.46+.47*tint);
+    c*=.42+.58*smoothstep(.025,.26,head);
+ }else if(type==5){
+   c=texture(screen,uv).rgb*col;
+   c*=vec3(.94,.88,.98)+.18*blue;
+   c*=.77+.23*smoothstep(.0,.18,uv.y);
+ }else if(type==6){
+   vec4 a=texture(pit,uv);
+   if(a.a<.42)discard;
+   c=pow(a.rgb,vec3(1.26))*col*(.62+.13*pink+.24*blue);
+ }else if(type==4||type==3){
+   float h=0.;
+   if(type==4){
+     vec4 a=texture(foliage,uv);
+     if(a.a<.42)discard;
+     c=a.rgb*col;
+     h=clamp(w.y*1.9,0.,1.);
+   }else{
+     vec2 p=w.xz;
+     c=texture(meadow,p*.286).rgb*col;
+     h=.12;
+   }
+   float d=distance(w.xz,vec2(0,-12));
+   vec3 wash=.33*blue+.17*pink+vec3(.22,.20,.24)+.15*gold;
+   wash+=.29*gold*exp(-.018*d*d)+(type==4?n:pool(w.xz));
+   wash+=.42*mix(pink,blue,smoothstep(-.7,.7,sin(w.x*.48+.77*clock)))*exp(-abs(length(w.xz)-13.85)*1.7);
+   c*=wash*(.62+.54*h);
+   c+=.05*vec3(1.,.64,.48)*h*h;
+ }else if(type==2){
+   c=stage(v);
+ }else if(type==7){
+   float fold=.58+.28*cos(w.x*8.)+.12*cos(14.*w.x+sin(w.x))+.1*cos(w.x*17.);
+   float u=abs(sin(w.x*.489));
+   c=vec3(.018,.012,.022)+fold*mix(blue,pink,u)*(.23*exp(-w.y*.23))*(.22+.8*pow(u,7.));
+ }else if(type==1){
+   c=col*1.16;
+ }else{
+   vec3 N=normalize(n);
+   float rim=pow(1.-abs(dot(N,v)),3.);
+   vec3 l=normalize(vec3(-.35,.9,-.6));
+   float spec=pow(max(dot(N,normalize(l+v)),0.),46.);
+   c=col*(vec3(.22,.20,.27)+vec3(.43,.38,.39)*max(dot(N,l),0.)+.17*blue*max(dot(N,vec3(.68,.65,.24)),0.));
+   c+=col*(.66*rim+.55*spec)*(pink+gold)*.62;
+ }
+ float fog=1.-exp(-dist*.0035);
+ if(type==5)fog*=.47;
+ c=mix(c,vec3(.112,.083,.14)+.046*blue,fog);
+ finalColor=vec4(exposure(max(vec3(0),c)),1.);
+}`;
+const surface=program(surfaceVS,surfaceFS);
+const geometry=[];
+function vert(p,n,uv,c,k){geometry.push(...p,...n,...uv,...c,k)}
+function quad(a,b,c,d,t,k=0,uv=[0,0,1,1],n){
+ const normal=n||norm(cross(diff(b,a),diff(d,a)));
+ const [x,y,u,v]=uv;
+ vert(a,normal,[x,y],t,k);vert(b,normal,[u,y],t,k);vert(c,normal,[u,v],t,k);
+ vert(c,normal,[u,v],t,k);vert(d,normal,[x,v],t,k);vert(a,normal,[x,y],t,k)
+}
+function tube(a,b,r,color,m=7,kind=0){
+ const c=rgb(color),axis=norm(diff(b,a)),u=norm(cross(axis,abs(axis[1])<.9?[0,1,0]:[0,0,1])),v=cross(axis,u);
+ let lastA=add(a,u,r),lastB=add(b,u,r),na=u;
+ for(let j=1;j<=m;j++){
+   const f=TAU*j/m,q=add(u.map(k=>k*cos(f)),v,sin(f)),pa=add(a,q,r),pb=add(b,q,r);
+   const zero=[0,0];
+   vert(lastA,na,zero,c,kind);vert(lastB,na,zero,c,kind);vert(pb,q,zero,c,kind);
+   vert(pb,q,zero,c,kind);vert(pa,q,zero,c,kind);vert(lastA,na,zero,c,kind);
+   const back=axis.map(x=>-x);
+   vert(a,back,zero,c,kind);vert(pa,back,zero,c,kind);vert(lastA,back,zero,c,kind);
+   vert(b,axis,zero,c,kind);vert(lastB,axis,zero,c,kind);vert(pb,axis,zero,c,kind);
+   lastA=pa;lastB=pb;na=q;
+ }
+}
+const light=(a,b,r,c,m=6)=>tube(a,b,r,c,m,1);
+function box([x,y,z],[width,h,d],color,angle=0,kind=0){
+ const pts=[];
+ for(let i=0;i<8;i++){
+   const dx=width*((i&1)-.5),dy=h*((i>>1&1)-.5),dz=d*((i>>2&1)-.5);
+   pts.push([x+dx*cos(angle)+dz*sin(angle),y+dy,z-dx*sin(angle)+dz*cos(angle)]);
+ }
+ for(const [a,b,c,d] of [[0,2,3,1],[4,5,7,6],[6,7,3,2],[0,1,5,4],[1,3,7,5],[4,6,2,0]])quad(pts[a],pts[b],pts[c],pts[d],rgb(color),kind)
+}
+const white=[1,1,1];
+function flush(){let m=mesh(geometry,[3,3,2,3,1]);geometry.length=0;return m}
+const flares=[];
+function star(p,size,color,strength=1,twinkle=0){
+ flares.push(...p,size,...color,strength,twinkle)
+}
+buildRig({tube,box,light});
+// Vertical drapery and the shadowed void in place of the video wall.
+quad([-15,12.24,-17.83],[15,12.24,-17.83],[15,-2.3,-17.83],[-15,-2.3,-17.83],white,7);
+for(let x=-46;x<46;x+=4)for(let z=-46;z<46;z+=4){
+ quad([x,-2.29,z],[x+4,-2.29,z],[x+4,-2.29,z+4],[x,-2.29,z+4],[.034,.024,.04],0,undefined,[0,1,0]);
+}
+for(let i=0;i<48;i++){
+ let a=TAU*i/48,b=TAU*(i+1)/48;
+ quad(point(44,a,21),point(44,b,21),point(44,b,-2.28),point(44,a,-2.28),white,5,[4*i/48,0,4*(i+1)/48,1]);
+}
+for(let i=-4;i<=4;i++){
+ box([i*8,23.7,0],[.31,.31,75],0x15131a);
+ box([0,23.4,i*8],[75,.42,.41],0x15141b)
+}
+// The front of the catwalk, its curved fascia, electrical trim and vinyl deck.
+const segments=168;
+for(let i=0;i<segments;i++){
+ const a=-arc+2*arc*i/segments,b=-arc+2*arc*(i+1)/segments;
+ for(let j=0;j<10;j++){
+   const r=8.4+5.9*j/10,s=8.4+5.9*(j+1)/10;
+   quad(point(r,a),point(r,b),point(s,b),point(s,a),white,2,undefined,[0,1,0]);
+ }
+ for(const r of [8.4,14.3]){
+   if(r>14&&-cos((a+b)/2)*r< -9.1)continue;
+   quad(point(r,a),point(r,b),point(r,b,-2.25),point(r,a,-2.25),rgb(0x24212b));
+   for(const [y,v] of [[-.07,.022],[-.29,.009]]){
+    const rr=r+(r<10?-.009:.009);
+    quad(point(rr,a,y),point(rr,b,y),point(rr,b,y-v),point(rr,a,y-v),[.89,.57,.51],1);
+   }
+   if(i%4===0){
+     const p=point(r,a,-.11);
+     star(p,.4,[1,.53,.32],.55);box(point(r,a,-.9),[.06,1.79,.045],0x07070b,-a)
+   }
+ }
+}
+for(const a of [-arc,arc]){
+ quad(point(8.4,a),point(14.3,a),point(14.3,a,-2.26),point(8.4,a,-2.26),rgb(0x201d26));
+ light(point(8.4,a,.002),point(14.3,a,.002),.014,0xffba9a)
+}
+for(let x=-12.5;x<12.5;x+=1.25)for(let z=-17;z<-9;z++){
+ quad([x,-.003,z],[x+1.25,-.003,z],[x+1.25,-.003,z+1],[x,-.003,z+1],white,2,undefined,[0,1,0]);
+}
+for(const side of [-1,1])box([side*12.5,-1.14,-13],[.06,2.25,8],0x171823);
+box([0,-1.16,-17],[25,2.25,.04],0x15131a);
+// Each group is planted at a real depth. Sightlines through flowers change as you walk.
+function bed(x,z){
+ const r=hypot(x,z),a=abs(atan2(x,-z));
+ const area=(r<14.16&&a<arc-.011)||(z< -9.36&&z> -16.87&&abs(x)<12.37);
+ if(!area||r<10.51)return 0;
+ const aisle=abs(x)<.98+.12*sin(z*1.9) && z> -15.55;
+ const crosswalk=abs(z+14.65)<.76&&abs(x)<10.6;
+ if(aisle||crosswalk)return 0;
+ if((a>1.81&&r<12.9)||a>2.01)return 0;
+ const h=.44+.12*sin(.8*x+sin(z))+.09*cos(z*1.6-x*.62);
+ return h;
+}
+const baseStep=.24;
+for(let x=-14.4;x<=14.4;x+=baseStep)for(let z=-17;z<=7.4;z+=baseStep){
+ const h=bed(x,z);if(!h)continue;
+ const l=baseStep*.506,y=.016;
+ quad([x-l,y,z-l],[x+l,y,z-l],[x+l,y,z+l],[x-l,y,z+l],white,3,undefined,[0,1,0]);
+}
+const hard=flush();
+function bouquet(x,z,h,force){
+ const ang=rnd(0,PI),width=h*rnd(.84,1.34),color=rnd(.8,1.11);
+ const dice=random(),kind=force??(dice<.19?0:dice<.46?1:dice<.74?2:dice<.86?3:dice<.925?4:5);
+ const l=(kind%3+.009)/3,top=(Math.floor(kind/3)+.009)/2;
+ for(let i=0;i<2;i++){
+   const a=ang+PI*.5*i,c=cos(a)*width*.5,s=sin(a)*width*.5,dx=rnd(-.072,.072),dz=rnd(-.072,.072);
+   quad([x-c+dx,h,z-s+dz],[x+c+dx,h,z+s+dz],[x+c,-.027,z+s],[x-c,-.027,z-s],[color,color,color],4,[l,top,l+.982/3,top+.982/2],[0,1,0])
+ }
+}
+for(let i=0;i<10700;i++){
+ const x=rnd(-14.27,14.27),z=rnd(-17,7.1),h=bed(x,z);
+ if(h)bouquet(x,z,max(.22,h*rnd(.74,1.38))+.06);
+}
+for(let i=0;i<630;i++){
+ const a=rnd(-arc+.018,arc-.018),rad=rnd(8.45,8.82);
+ if(abs(a)<.115||abs(a)>1.97||cos(a*5.3)<-.53)continue;
+ const [x,,z]=point(rad,a);
+ bouquet(x,z,rnd(.115,.286));
+}
+const garden=flush();
+
+// Raked tiers beyond a standing pit; stagger sections and crop groups to vary silhouettes.
+function fans(x,z,angle,width,h,base,lightness=1){
+ const dx=cos(angle)*width*.5,dz=-sin(angle)*width*.5;
+ const seg=width/(4.2*h);
+ const u=rnd(0,1),u2=u+(random()>.5?seg:-seg);
+ quad([x-dx,base+h,z-dz],[x+dx,base+h,z+dz],[x+dx,base,z+dz],[x-dx,base,z-dz],[lightness,lightness,lightness],6,[u,.139,u2,1]);
+}
+// Curved packed sections read in depth from the balcony and from either wing.
+for(let j=0;j<14;j++){
+ const r=7.98-j*.55,N=Math.max(4,Math.ceil(r*TAU/2.57)),offset=rnd(0,TAU);
+ for(let i=0;i<N;i++){
+  const a=TAU*i/N+offset;
+  const [x,,z]=point(r+rnd(-.05,.05),a);
+  fans(x,z,-a+rnd(-.12,.12),r*TAU/N*1.14,rnd(2.06,2.35),-2.18,rnd(.49,.88));
+ }
+}
+for(let i=0;i<95;i++){
+ const x=rnd(-6.9,6.9),z=rnd(-6.8,6.8);
+ if(hypot(x,z)<7.45)fans(x,z,rnd(-PI,PI),rnd(1.54,2.55),rnd(1.94,2.32),-2.15,rnd(.45,.93))
+}
+for(let i=0;i<1440;i++){
+ const z=rnd(-7.2,8.5),x=rnd(-7.2,7.2);
+ if(z<4&&hypot(x,z)>7.55)continue;
+ const t=random();star([x,rnd(-.35,.39),z],rnd(.094,.185),[.93,.91,1],t*.91+.26,random()+.01)
+}
+for(let row=0;row<18;row++){
+ const r=15.36+1.56*row, count=Math.floor(TAU*r/4.28);
+ for(let i=0;i<count;i++){
+   const a=(i+.5*random())*TAU/count;
+   if(abs(a-PI)<.67)continue;
+   const [x,,z]=point(r+rnd(-.42,.42),a);
+   const base=-2.03+max(0,row-7)*.21;
+   fans(x,z,-a,rnd(4.9,6.35),rnd(2,2.39),base,rnd(.39,.87));
+   for(let j=0;j<5;j++){
+     const b=a+rnd(-.085,.085),p=point(r+rnd(-.61,.62),b,base+rnd(1.47,2.38));
+     star(p,rnd(.06,.24),random()<.23?[1,.66,.51]:[.84,.88,1],rnd(.36,1.33),random()+.01)
+   }
+ }
+}
+for(let z=4.5;z<16.5;z+=.64)for(let x=-13;x<=13;x+=3.15){
+  if(z>7.6||abs(x)<z*1.72-1.2)fans(x+rnd(-.35,.35),z,rnd(-.55,.55),3.81,rnd(2,2.3),-2.13,rnd(.45,.77));
+ }
+for(let i=0;i<2250;i++){
+ const a=rnd(0,TAU),p=point(42.6,a,rnd(1.8,15));star(p,rnd(.08,.2),[.8,.86,1],rnd(.25,.84),random()+.01)
+}
+// Follow spots above the rear stalls, facing the vocalist.
+for(const sign of [-1,1]){
+ for(let j=-1;j<=1;j++){
+  const p=[sign*16+j*.85,10.25,28.35];
+  star(p,3.6,[1,.91,.8],1.32);
+  star(p,11,[1,.63,.62],.33,-1);
+  star(p,22,[.86,.45,.78],.106,-1);
+ }
+}
+for(let i=0;i<130;i++){
+ const a=i/130*TAU;
+ if(Math.abs(a-PI)<.72)continue;
+ const p=point(35,a,13.8);
+ if(i%13<3){
+   star(p,2.3,[.89,.84,1],1.5);
+   star(p,8.5,[.68,.66,.99],.18);
+ }
+}
+for(let i=0;i<3;i++)for(let j=-15;j<=24;j++){
+    for(let s of [-1,1])fans(s*(16.2+i*1.5),j*.84,rnd(-.39,.39),2.7,rnd(2.,2.26),-2.14,.52)
+ }
+const house=flush();
+for(let x=-42;x<42;x+=3)for(let z=-42;z<42;z+=3){
+ quad([x,-.94,z],[x+3,-.94,z],[x+3,-.94,z+3],[x,-.94,z+3],white,8);
+}
+const floorCrowd=flush();
+const lamps=[],mist=[];
+const rigs=[[-12,11.1,-13],[-7,11.1,-13],[-2.7,11.1,-13],[3.6,11.1,-13],[7.7,11.1,-13],[12,11.1,-13],
+ [-13,13.15,2],[-8,13.15,2],[-3.3,13.15,2],[3.3,13.15,2],[8,13.15,2],[13,13.15,2]];
+const aim=[[-11,-2],[-7,-9],[1,-13],[-2,-10],[7,-10],[12,-2],[-11,4],[-9,-6],[0,-9.3],[4,-10.8],[9,-4],[11,4]];
+function lantern(p,down){
+ const [x,y,z]=p,sign=down?1:-1;
+ tube([x,y+.13*sign,z],[x,y+.56*sign,z],.25,0x1a1c25,12);
+ tube([x,y+.035*sign,z],[x,y+.16*sign,z],.225,0x070710,14);
+ for(const side of [-1,1])box([x+side*.28,y+.343*sign,z],[.065,.49,.105],0x20212b);
+ box([x,y+sign*.602,z],[.71,.14,.54],0x15161a);
+}
+rigs.forEach(p=>lantern(p,true));
+for(let i=0;i<13;i++){
+ const x=(i-6)*1.93;
+ lantern([x,.691,-16.56],false);
+}
+for(const sign of [-1,1]){
+ for(let j=0;j<7;j++){
+  const a=sign*(.55+j*.236);
+  const p=point(14.01,a,.48);
+  tube([p[0],.04,p[2]],p,.152,0x0d0e10,10);
+ }
+}
+for(let i=0;i<18;i++){
+ const p=[(i-8.5)*1.46,11.73,-17.36];
+ box(p,[.63,.3,.28],0x17121a);
+ for(let k=-1;k<=1;k++){
+  const q=add(p,[k*.171,-.02,.151]);light(q,add(q,[0,0,.03]),.057,0xffdac7);
+ }
+}
+const fixtures=flush();
+const glow=program(shared+`
+layout(location=0) in vec3 P;
+layout(location=1) in float size;
+layout(location=2) in vec3 color;
+layout(location=3) in float power;
+layout(location=4) in float seed;
+uniform float mode;
+out vec3 shade;
+out float focus;
+void main(){
+ vec3 p=P;
+ float energy=power;
+ if(seed>0.){
+   energy*=.6+.4*sin(seed*1119.+clock*1.45+sin(seed*87.+clock*.92));
+   p.x+=.064*sin(seed*191.+clock*1.6);p.y+=.08*cos(clock*1.72+seed*274.);
+ }
+ vec4 clip=vp*vec4(p,1.);
+ float diameter=size*mode/max(.03,clip.w);
+ gl_Position=clip;if(eye.y>19.&&P.y>5.)gl_Position=vec4(0.,0.,2.,1.);
+ gl_PointSize=clamp(diameter,1.95,440.);
+ if(seed>0.)energy*=1.44;
+ shade=color*energy*sat(diameter/1.95+.075)*smoothstep(.12,.85,clip.w);
+ focus=seed;
+}`,`
+in vec3 shade;
+in float focus;
+out vec4 result;
+void main(){
+ vec2 p=gl_PointCoord*2.-1.;
+ float d=length(p);
+ if(d>1.)discard;
+ float a=focus<-.5 ? (1.-smoothstep(.05,.96,d))*exp(-d*d*4.8) :
+    exp(-d*4.95)*(1.-smoothstep(.66,1.,d))+1.48*exp(-d*d*85.);
+ if(focus==0.)a+=.16*exp(-abs(p.y)*100.)*exp(-abs(p.x)*4.);
+ if(focus>0.)a+=.69*exp(-d*d*10.);
+ result=vec4(shade*a,1.);
+}`);
+const glitter=mesh(flares,[3,1,3,1,1]);
+const beamShader=program(shared+`
+layout(location=0) in vec3 start;
+layout(location=1) in vec3 finish;
+layout(location=2) in vec4 coords;
+layout(location=3) in vec3 energy;
+out vec3 vLight;
+out vec2 vUV;
+out float dep,rayWidth;
+void main(){
+ vec3 axis=normalize(finish-start);
+ vec3 h=cross(axis,eye-start);
+ float r=length(h);
+ vec3 p=mix(start,finish,coords.y)+(h/max(.01,r))*coords.x*mix(coords.z,coords.w,coords.y);
+ rayWidth=mix(coords.z,coords.w,coords.y);vUV=vec2(coords.x*rayWidth,coords.y);
+ vLight=energy*smoothstep(.06,.78,r);
+ dep=distance(p,eye);
+ gl_Position=vp*vec4(p,1.);if(eye.y>19.)gl_Position=vec4(0.,0.,2.,1.);
+}`,`
+uniform float clock; in vec3 vLight;
+in vec2 vUV;
+in float dep,rayWidth;
+out vec4 result;
+void main(){
+ float s=abs(vUV.x/rayWidth),t=vUV.y;
+ float falloff=(1.-smoothstep(.52,1.,s))*(.61+.39*exp(-s*s*7.));
+ float grain=1.+.046*sin(34.*vUV.x/rayWidth)+.06*cos(19.*t+clock);
+ float taper=(1.-smoothstep(.8,1.,t))*(1.-.56*t);
+ result=vec4(vLight*falloff*grain*taper*smoothstep(.2,1.9,dep),1.);
+}`);
+const paths=mesh(new Float32Array(6*13*96),[3,3,4,3],true);
+const lights=mesh(new Float32Array(9*420),[3,1,3,1,1],true);
+const spotData=new Float32Array(48),floorData=new Float32Array(48);
+const moods=[
+ [[1,.28,.56],[.44,.37,1],[1,.73,.36]],
+ [[.45,.25,1],[.11,.57,1],[.42,1,.96]],
+ [[1,.44,.24],[.99,.26,.48],[1,.84,.54]],
+ [[.79,.84,1],[.55,.67,1],[1,.95,.83]]
+];
+function prepare(m,data,stride){
+ gl.bindBuffer(gl.ARRAY_BUFFER,m.buf);gl.bufferSubData(gl.ARRAY_BUFFER,0,new Float32Array(data));m.count=data.length/stride
+}
+function lightPlot(time,palette){
+ lamps.length=0;mist.length=0;
+ const cue=i=>palette[[0,2,1][i%3]];
+ function shine(p,col,r=1,f=1){
+  lamps.push(...p,r*.87,1,.9,.82,1.6*f,0,...p,r*3.7,...col,.69*f,0,...p,r*7.1,...col,.12*f,-1)
+ }
+ function haze(a,b,c,r1,r2,strength){
+  for(const [u,v] of [[-1,0],[1,0],[1,1],[-1,0],[1,1],[-1,1]])mist.push(...a,...b,u,v,r1,r2,c[0]*strength,c[1]*strength,c[2]*strength)
+ }
+ for(let i=0;i<12;i++){
+   const a=rigs[i],b=[aim[i][0]+2.15*sin(time*.26+2*i),0,aim[i][1]+2.42*cos(time*.295+i*2.11)];
+   const r=1.44+.39*sin(time*.46+i*.651);
+   spotData.set([...a,1],i*4);floorData.set([...b,1.48/(r*r)],i*4);
+   shine(a,cue(i),1.68,.85);
+   haze(a,b,cue(i),.137,r,.139);
+   haze(a,b,cue(i),.43,2*r,.036);
+ }
+ for(let i=0;i<13;i++){
+   const x=(i-6)*1.93,p=[x,.73,-16.56],c=cue(i);
+   const q=[x*1.48+3.35*sin(time*.31+i*.82),12.32,-13.3+2.4*cos(time*.53+i)];
+   shine(p,c,1.93,.91);
+   haze(p,q,c,.089,.81,.23);haze(p,q,c,.29,2.38,.052)
+ }
+ for(const sign of [-1,1]){
+  for(let j=0;j<7;j++){
+   const a=sign*(.55+j*.236),p=point(14.01,a,.59),c=cue(j);
+   shine(p,c,1.49,.81);
+   if(j%2===1)haze(p,point(18.4,a+.41*sin(time*.27+j),10.4),c,.088,.79,.16);
+  }
+ }
+ for(let i=0;i<18;i++)shine([(i-8.5)*1.46,11.7,-17.08],cue(i),1.26,.78);
+ for(let i=0;i<7;i++){
+    const p=[(i-3)*3.9,.76,-15.7];
+    lamps.push(...p,12.3,...cue(i),.135,-1)
+ }
+ for(const sign of [-1,1])haze([sign*16,10.25,28.35],[sign*(3+sin(time*.325)*7),.04,-11.1],cue(sign+1),.23,2.1,.064);
+ prepare(paths,mist,13);prepare(lights,lamps,9);
+}
+let lastT,prev='';let colors;
+function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=true){
+ const key=String(preset);
+ if(lastT!==time||prev!==key){
+  colors=typeof preset==='number'?moods[preset]:preset;
+  lightPlot(time,colors);lastT=time;prev=key;
+ }
+ function use(obj){
+  gl.useProgram(obj.p);const u=obj.u;
+  gl.uniform3fv(u.pink,colors[0]);gl.uniform3fv(u.blue,colors[1]);gl.uniform3fv(u.gold,colors[2]);
+  gl.uniformMatrix4fv(u.vp,false,vp);gl.uniform3fv(u.eye,eye);gl.uniform1f(u.clock,time);
+  if(u['lamp[0]']!==null)gl.uniform4fv(u['lamp[0]'],spotData);
+  if(u['beams[0]']!==null)gl.uniform4fv(u['beams[0]'],floorData);
+  return u
+ }
+ gl.depthMask(true);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
+ if(clear){gl.clearColor(.018,.012,.034,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
+ let u=use(surface);
+ gl.uniform1i(u.screen,0);gl.uniform1i(u.foliage,1);gl.uniform1i(u.pit,2);gl.uniform1i(u.meadow,3);
+ draw(hard);draw(fixtures);if(eye[1]>19)draw(floorCrowd);else draw(house);draw(garden);
+ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false);
+ use(beamShader);draw(paths);
+ u=use(glow);gl.uniform1f(u.mode,viewportH*.5*hypot(vp[1],vp[5],vp[9]));
+ draw(glitter,gl.POINTS);draw(lights,gl.POINTS);
+ gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null)
+}
+return {render,moods};
+};
+

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bloom — The flower stage</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08060c">
+<meta name="description" content="Explore a crescent of flowers, in the light of a full arena.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ctext font-size='43' y='41'%3E%F0%9F%8C%B8%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="bloom.css">
+</head>
+<body>
+<main id="stage">
+<canvas id="arena" aria-label="Flower-covered arena stage. Drag to look around. Use WASD to walk." tabindex="0"></canvas>
+<div id="shade"></div>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="iris" viewBox="-20 -20 40 40">
+ <g stroke="currentColor" fill="none" stroke-width="1.15">
+ <ellipse rx="5.35" ry="18.6"/><ellipse rx="5.35" ry="18.6" transform="rotate(30)"/><ellipse rx="5.35" ry="18.6" transform="rotate(60)"/><ellipse rx="5.35" ry="18.6" transform="rotate(90)"/><ellipse rx="5.35" ry="18.6" transform="rotate(120)"/><ellipse rx="5.35" ry="18.6" transform="rotate(150)"/>
+ </g><circle r="3.7" fill="currentColor"/></symbol>
+<symbol id="soundOff" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z M16 10l5 5m-5 0 5-5"/></symbol>
+<symbol id="soundOn" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6m3-9q6 6 0 12"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+<symbol id="contract" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5"/></symbol>
+<symbol id="helpIcon" viewBox="0 0 24 24"><path d="M8 8a4 4 0 1 1 6 3.5q-2 1-2 3M12 18.8v.12" stroke-width="2.25"/></symbol>
+<symbol id="eyeIcon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3.4"/></symbol>
+<symbol id="micIcon" viewBox="0 0 24 24"><rect x="8.6" y="2.4" width="6.8" height="12.6" rx="3.4"/><path d="M5 10.5a7 7 0 0 0 14 0m-7 7v4M9 21.5h6"/></symbol>
+<symbol id="walkIcon" viewBox="0 0 24 24"><circle cx="13" cy="4" r="1.8"/><path d="M6 13l1.6-3.8L12 7l3.2 4 3.8 1.2M12 7l-1.5 7L15 17l1.2 4M10.5 14l-2 4.5-3.2 2"/></symbol>
+<symbol id="planIcon" viewBox="0 0 24 24"><path d="M4 20A11 11 0 1 1 20 20l-3.6-3.5a6 6 0 1 0-8.8 0z" transform="translate(1.2 1.4)scale(.9)"/></symbol>
+<symbol id="mouseIcon" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></symbol>
+<symbol id="vrIcon" viewBox="0 0 24 24"><path d="M5 6h14q3 0 3 3v7q0 3-3 3h-2q-2 0-3-2l-1-1q-1-1-2 0l-1 1q-1 2-3 2H5q-3 0-3-3V9q0-3 3-3Z"/><circle cx="7" cy="12" r="2"/><circle cx="17" cy="12" r="2"/></symbol>
+</defs></svg>
+<div class="top hud">
+ <h1><svg><use href="#iris"/></svg>Bloom</h1>
+ <div class="icons">
+  <button id="vr" class="disc" hidden aria-label="Enter VR" title="Enter VR"><svg><use href="#vrIcon"/></svg></button>
+  <button id="audio" class="disc" aria-label="Enable audience sound" aria-pressed="false" title="Enable audience sound (M)"><svg><use href="#soundOff"/></svg></button>
+  <button id="help" class="disc" aria-label="Stage controls" title="Stage controls (?)"><svg><use href="#helpIcon"/></svg></button>
+  <button id="full" class="disc" aria-label="Enter fullscreen" title="Fullscreen (F)"><svg><use href="#expand"/></svg></button>
+ </div>
+</div>
+<div class="bottom hud">
+ <div class="lighting" role="group" aria-label="Lighting presets">
+  <div id="look" aria-live="polite">Rose dusk</div>
+  <div id="swatches"><button aria-label="Rose dusk" title="Rose dusk" aria-pressed="true"></button><button aria-label="Blue hour" title="Blue hour" aria-pressed="false"></button><button aria-label="Amber glow" title="Amber glow" aria-pressed="false"></button><button aria-label="Moonlight" title="Moonlight" aria-pressed="false"></button></div>
+ </div>
+ <div id="views" role="group" aria-label="Camera position">
+  <button aria-pressed="true" title="Balcony (1)"><svg><use href="#eyeIcon"/></svg>Balcony</button>
+  <button aria-pressed="false" title="At the microphone (2)"><svg><use href="#micIcon"/></svg>On stage</button>
+  <button aria-pressed="false" title="Walk the runway (3)"><svg><use href="#walkIcon"/></svg>Runway</button>
+  <button aria-pressed="false" title="Overhead view (4)"><svg><use href="#planIcon"/></svg>Overhead</button>
+ </div>
+ <div id="tip"><svg><use href="#mouseIcon"/></svg><div id="instruction">Drag to orbit<br>Scroll to zoom</div></div>
+</div>
+<div id="joystick" hidden><div></div></div>
+<div id="loading" role="status"><svg><use href="#iris"/></svg><span>Lighting the stage…</span></div>
+<div id="msg" role="status" hidden></div>
+<dialog id="manual">
+ <div class="row"><h2>Stage controls</h2><button id="close" aria-label="Close" class="disc">×</button></div>
+ <p>Select <strong>On stage</strong> for the microphone or <strong>Runway</strong> for a walk along the flowers.</p>
+ <dl>
+ <dt>Walk</dt><dd>W A S D</dd>
+ <dt>Look around</dt><dd>Drag or arrow keys</dd>
+ <dt>Change view</dt><dd>1 – 4</dd>
+ <dt>Zoom</dt><dd>Scroll or pinch</dd>
+ <dt>Cycle lighting</dt><dd>L</dd>
+ <dt>Pause the lights</dt><dd>Space</dd>
+ <dt>Audience sound</dt><dd>M</dd>
+ <dt>Hide controls</dt><dd>H</dd>
+ </dl>
+ <p>On touchscreens, use the thumbstick to walk and drag anywhere else to look around. Double-tap to show or hide controls.</p>
+ <div class="actions"><button id="freeze">Pause lights</button><button id="hide">Hide controls</button></div>
+</dialog>
+</main>
+<script src="camera.js"></script><script src="rig.js"></script><script src="scene.js"></script><script src="ambience.js"></script><script src="walk.js"></script>
+</body>
+</html>
