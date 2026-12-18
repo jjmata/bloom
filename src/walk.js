@@ -154,9 +154,15 @@ document.addEventListener('visibilitychange',()=>{
 });
 setMix();voiceDisplay();
 
+const desk=BloomDesk.makeDesk({
+ $,freeze:stop,redraw:()=>{dirty=true},go:()=>choose(1),showMix:openMix,
+ quiet:()=>{if(voice||waiting)micOff('Mic off while listening.');if(sound)toggleAudio()}
+});
+let cueHeld=false;
 function choose(n){
  stop();view=n;cam=C.startCamera(n,aspect);walking=n===1||n===2;
- if(voice&&n===1)cam=C.look([.045,1.63,-9.665],[-.66,.32,2.6],74);
+ desk.atMic(n===1);
+ if(!desk.enabled&&n===1)cam=voice?C.look([.045,1.63,-9.665],[-.66,.32,2.6],74):C.look([.095,1.63,-10.11],[-1.48,.04,2],74);
  cam.baseFov=cam.fov;cam.y=cam.eye[1];
  if(!walking){
    cam.center=n===0?[0,1.69,-3.4]:[0,0,-4.52];
@@ -220,7 +226,7 @@ let pageFrame=0;
 function update(now){
  if(session)return;
  pageFrame=requestAnimationFrame(update);
- if(!alive||document.hidden||box.open){last=now;return}
+ if(!alive||document.hidden||box.open||desk.shown){last=now;return}
  const dt=clamp((now-last)*.001,.0001,.083);last=now;
  const held=code=>Number(keys.has(code));
  const dx=held('ArrowRight')-held('ArrowLeft'),dy=held('ArrowUp')-held('ArrowDown');
@@ -231,7 +237,7 @@ function update(now){
  if(!dirty&&!playing)return;
  const vp=C.multiply(C.projection(cam.fov,aspect),C.view(cam.eye,cam.yaw,cam.pitch));
  gl.viewport(0,0,canvas.width,canvas.height);
- scene.render(vp,cam.eye,clock,colors);
+ scene.render(vp,cam.eye,clock,colors);desk.paint(gl,vp,cam.eye);
  dirty=false;
  if(playing&&samples++>8)work+=dt;
  if(samples>=90){
@@ -314,7 +320,13 @@ $('full').onclick=full;
 viewButtons.forEach((b,n)=>b.onclick=()=>choose(n));
 lights.forEach((b,i)=>b.onclick=()=>cue(i));
 window.addEventListener('keydown',e=>{
- if(e.metaKey||e.ctrlKey||e.altKey||session)return;
+ if(e.metaKey||e.ctrlKey||e.altKey||session||desk.shown)return;
+ if(!mix.open&&!box.open&&!e.repeat){
+  if(e.code==='KeyB'){e.preventDefault();desk.open();return}
+  if(desk.enabled&&(e.code==='BracketLeft'||e.code==='BracketRight')){
+   e.preventDefault();desk.step(e.code==='BracketRight'?1:-1);return;
+  }
+ }
  if(e.code==='KeyV'&&!e.repeat){
   e.preventDefault();
   if(voice||waiting){micOff();tell('Microphone off')}
@@ -341,7 +353,7 @@ window.addEventListener('blur',stop);
 document.addEventListener('visibilitychange',()=>{stop();dirty=true;last=performance.now();if(sound)hall.set(!document.hidden||!!session)});
 window.addEventListener('resize',()=>{if(!session)layout()});
 canvas.onwebglcontextlost=e=>{e.preventDefault();if(voice||waiting)micOff();alive=false;fatal('Restoring stage lighting…')};
-canvas.onwebglcontextrestored=()=>{scene=createBloom(gl,images);alive=dirty=true;$('loading').hidden=true};
+canvas.onwebglcontextrestored=()=>{scene=createBloom(gl,images);desk.restore();alive=dirty=true;$('loading').hidden=true};
 layout();choose(0);$('loading').hidden=true;
 pageFrame=requestAnimationFrame(update);
 // Keep the two eye buffers separate even for wide light sprites. The stage origin
@@ -371,7 +383,7 @@ async function checkVR(){
   showState('Enter VR','Immersive VR is available. Select Enter VR to start at the microphone, or choose Runway first.',true);
  }catch(e){flat('The browser blocked the VR check. Check site permissions or try HTTPS.')}
 }
-function resetTracking(){previous=null;last=0;vx=vz=0;snap=false;anchor=true}
+function resetTracking(){cueHeld=false;previous=null;last=0;vx=vz=0;snap=false;anchor=true}
 function endVR(s){
  if(session!==s)return;
  if(voice||waiting)micOff('Mic off after leaving VR.');
@@ -458,14 +470,18 @@ function paintXR(now,frame){
    if(hypot(x,z)<.6)C.step(cam.eye,x*cos(heading)-z*sin(heading),x*sin(heading)+z*cos(heading));
  }
  previous=[px,pz];
- let turn=0,dx=0,dy=0,pads=0;
+ let turn=0,pager=0,dx=0,dy=0,pads=0;
  if(s.visibilityState!=='visible-blurred')for(const c of s.inputSources){
   const a=c.gamepad?.axes;if(!a||a.length<2)continue;
   const j=a.length>=4?2:0;pads++;
-  if(c.handedness==='right')turn=a[j];
+  if(c.handedness==='right'){
+   if(desk.enabled&&Math.abs(a[j+1])>Math.abs(a[j]))pager=a[j+1];else turn=a[j];
+  }
   else{dx=a[j];dy=-a[j+1]}
  }
- if(Math.abs(turn)>.72&&!snap){heading+=Math.sign(turn)*PI/6;snap=true;vx=vz=0}
+ if(Math.abs(pager)>.72&&!cueHeld&&!snap){desk.step(Math.sign(pager));cueHeld=true}
+ if(Math.max(Math.abs(pager),Math.abs(turn))<.28)cueHeld=false;
+ if(Math.abs(turn)>.72&&!snap&&!cueHeld){heading+=Math.sign(turn)*PI/6;snap=true;vx=vz=0}
  if(Math.abs(turn)<.28)snap=false;
  cam.yaw=heading+localYaw;
  move(dt,Math.abs(dx)>.15?dx:0,Math.abs(dy)>.15?dy:0,cam.yaw,true);
@@ -487,7 +503,7 @@ function paintXR(now,frame){
    gl.scissor(port.x,port.y,port.width,port.height);
    const vp=C.multiply(v.projectionMatrix,C.multiply(v.transform.inverse.matrix,base));
    const eye=[origin[0]+p.x*cs-p.z*sn,lift+p.y,origin[2]+p.x*sn+p.z*cs];
-   scene.render(vp,eye,clock,colors,port.height,true,true);
+   scene.render(vp,eye,clock,colors,port.height,true,true);desk.paint(gl,vp,eye);
   }
  }finally{gl.disable(gl.SCISSOR_TEST)}
  if(s.visibilityState!=='visible-blurred'){

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Bloom — The flower stage</title>
+<title>Bloom · Mixing desk &amp; stage</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#08060c">
 <meta name="description" content="Explore a crescent of flowers, in the light of a full arena.">
@@ -29,11 +29,14 @@
 <symbol id="planIcon" viewBox="0 0 24 24"><path d="M4 20A11 11 0 1 1 20 20l-3.6-3.5a6 6 0 1 0-8.8 0z" transform="translate(1.2 1.4)scale(.9)"/></symbol>
 <symbol id="mouseIcon" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></symbol>
 <symbol id="vrIcon" viewBox="0 0 24 24"><path d="M5 6h14q3 0 3 3v7q0 3-3 3h-2q-2 0-3-2l-1-1q-1-1-2 0l-1 1q-1 2-3 2H5q-3 0-3-3V9q0-3 3-3Z"/><circle cx="7" cy="12" r="2"/><circle cx="17" cy="12" r="2"/></symbol>
+<symbol id="launchIcon" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4 10 14M10 6H4v14h14v-6"/></symbol>
+<symbol id="controlsIcon" viewBox="0 0 24 24"><path d="M5 3v4m0 4v10m7-18v10m0 4v4m7-18v5m0 4v9"/><rect x="2.5" y="7" width="5" height="4" rx="1"/><rect x="9.5" y="13" width="5" height="4" rx="1"/><rect x="16.5" y="8" width="5" height="4" rx="1"/></symbol>
 </defs></svg>
 <div class="top hud">
  <h1><svg><use href="#iris"/></svg>Bloom</h1>
  <div class="icons">
   <button id="vr" class="disc" hidden aria-label="Enter VR" title="Enter VR"><svg><use href="#vrIcon"/></svg><span id="xrLabel">Enter VR</span></button>
+  <button class="disc" id="deskBtn" title="Mixing desk (B)" aria-label="Mixing desk" aria-haspopup="dialog" aria-controls="desk"><svg><use href="#controlsIcon"/></svg><span>Desk</span></button>
   <div id="voiceGroup">
    <button id="voice" title="Stage mic (V)" aria-haspopup="dialog" aria-controls="mix"><svg><use href="#micIcon"/></svg><span id="micName">Mic</span><span id="micMini" hidden><i id="miniFill"></i></span><span id="micRange"></span></button>
    <button id="micCut" hidden title="Turn off mic (V)" aria-label="Turn off microphone"><svg><path d="M12 2v10M6.6 5.1a9 9 0 1 0 10.8 0"/></svg></button>
@@ -54,11 +57,67 @@
   <button aria-pressed="false" title="Walk the runway (3)"><svg><use href="#walkIcon"/></svg>Runway</button>
   <button aria-pressed="false" title="Overhead view (4)"><svg><use href="#planIcon"/></svg>Overhead</button>
  </div>
+ <div id="cueBar" hidden role="group" aria-label="Stage monitor"><button id="cuePrev" aria-label="Previous lyric" title="Previous line ([)">‹</button><span id="cueCount"></span><button id="cueNext" aria-label="Next lyric" title="Next line (])">›</button></div>
  <div id="tip"><svg><use href="#mouseIcon"/></svg><div id="instruction">Drag to orbit<br>Scroll to zoom</div></div>
 </div>
 <div id="joystick" hidden><div></div></div>
 <div id="loading" role="status"><svg><use href="#iris"/></svg><span>Lighting the stage…</span></div>
 <div id="msg" role="status" hidden></div>
+<dialog id="desk" aria-labelledby="deskTitle">
+ <header class="row">
+  <h2 id="deskTitle">Mixing desk</h2>
+  <button id="deskClose" class="disc" aria-label="Close mixing desk">×</button>
+ </header>
+ <div id="deskModes" role="group" aria-label="Desk view">
+  <button id="showMusic" aria-pressed="true" aria-controls="listenView">Listen</button>
+  <button id="showCues" aria-pressed="false" aria-controls="lyricView">Stage monitor</button>
+ </div>
+ <section id="listenView">
+  <div class="deskStrip">
+   <h3>Find a song</h3>
+   <p>Open your library and copy a song, album or playlist link from Share.</p>
+   <div class="libRow">
+    <a href="https://open.spotify.com/" target="_blank" rel="noopener noreferrer">Spotify <svg><use href="#launchIcon"/></svg></a>
+    <a href="https://music.apple.com/" target="_blank" rel="noopener noreferrer">Apple Music <svg><use href="#launchIcon"/></svg></a>
+   </div>
+   <label for="songLink">Share link</label>
+   <input id="songLink" type="url" placeholder="Paste a Spotify or Apple Music link" autocomplete="off" spellcheck="false" maxlength="2400">
+   <button id="loadPlayer" class="push">Load player</button>
+   <p id="linkMessage" role="status">Listening turns off the mic and audience. The player closes when you leave Listen.</p>
+  </div>
+  <div id="listenOutput">
+   <div class="row"><h3 id="playerTitle">Player</h3><a id="launchSong" hidden target="_blank" rel="noopener noreferrer">Open separately <svg><use href="#launchIcon"/></svg></a></div>
+   <div id="playerEmpty">
+    <svg class="record" viewBox="0 0 128 128" aria-hidden="true"><g stroke-width="1.2" stroke="currentColor"><circle cx="64" cy="64" r="61"/><circle cx="64" cy="64" r="55"/><circle cx="64" cy="64" r="48"/><circle cx="64" cy="64" r="37"/><circle cx="64" cy="64" r="32"/><circle cx="64" cy="64" r="17"/></g><circle cx="64" cy="64" r="5" fill="currentColor" stroke="none"/><path d="M17 51A49 49 0 0 1 52 17M76 111A49 49 0 0 0 111 76" stroke="#ffd3e6" stroke-width="2.5"/></svg>
+    <span>Load a link to listen here.</span>
+   </div>
+   <div id="playerHost" hidden></div>
+   <p id="playNote">For the performance, start your song in the music app, then return to Bloom and enable your mic.</p>
+  </div>
+ </section>
+ <section id="lyricView" hidden>
+  <div class="deskStrip">
+   <div class="row"><label for="cueText">Lyrics</label><button id="demoCues">Try sample</button></div>
+   <p>Paste your own or licensed lyrics, one line per cue. They stay on this page.</p>
+   <textarea id="cueText" rows="6" maxlength="32000" autocomplete="off" spellcheck="false" placeholder="One line per cue"></textarea>
+   <div class="row">
+    <label class="loadText">Import .txt<input type="file" id="cueFile" accept=".txt,text/plain"></label>
+    <button id="clearCues">Clear</button>
+   </div>
+   <p id="cueMessage" role="status">The sample is original. Replace it with your words.</p>
+  </div>
+  <div id="cueOutput">
+   <div class="row"><h3>Monitor preview</h3><label class="switch"><input type="checkbox" id="screenOn" checked>Show on stage</label></div>
+   <div id="cuePreview"></div>
+   <div class="row previewTools"><button id="previewPrev">Previous</button><span id="previewCount"></span><button id="previewNext">Next</button></div>
+   <p>Use [ and ] to change lines. In VR, flick the right stick down for the next line or up to go back.</p>
+  </div>
+ </section>
+ <footer class="row">
+  <button id="deskMic"><svg><use href="#micIcon"/></svg>Mic &amp; echo</button>
+  <button id="toMic" class="push">Go to mic</button>
+ </footer>
+</dialog>
 <dialog id="mix" aria-labelledby="mixTitle">
  <div class="row"><h2 id="mixTitle">Stage mic</h2><button id="mixClose" aria-label="Close sound controls" class="disc">×</button></div>
  <p>Use headphones and start with the volume low. Your voice plays back live on this device. Nothing is recorded or uploaded.</p>
@@ -80,7 +139,7 @@
  <h3>Quest Browser</h3>
  <p id="xrDetails">Checking VR availability…</p>
  <p id="xrReport" hidden></p>
- <dl><dt>Left stick</dt><dd>Walk</dd><dt>Right stick</dt><dd>Turn 30°</dd><dt>Left trigger</dt><dd>Mic / runway</dd><dt>Right trigger</dt><dd>Change lighting</dd><dt>Right grip</dt><dd>Mute / unmute mic</dd></dl>
+ <dl><dt>Left stick</dt><dd>Walk</dd><dt>Right stick sideways</dt><dd>Turn 30°</dd><dt>Right stick up / down</dt><dd>Lyrics</dd><dt>Left trigger</dt><dd>Mic / runway</dd><dt>Right trigger</dt><dd>Change lighting</dd><dt>Right grip</dt><dd>Mute / unmute mic</dd></dl>
  </section>
  <p>Select <strong>On stage</strong> for the microphone or <strong>Runway</strong> for a walk along the flowers.</p>
  <dl>
@@ -90,6 +149,7 @@
  <dt>Zoom</dt><dd>Scroll or pinch</dd>
  <dt>Cycle lighting</dt><dd>L</dd>
  <dt>Pause the lights</dt><dd>Space</dd>
+ <dt>Mixing desk</dt><dd>B</dd><dt>Previous / next line</dt><dd>[ &nbsp; ]</dd>
  <dt>Mic settings / turn off</dt><dd>V</dd>
  <dt>Audience sound</dt><dd>M</dd>
  <dt>Hide controls</dt><dd>H</dd>
@@ -98,6 +158,6 @@
  <div class="actions"><button id="freeze">Pause lights</button><button id="hide">Hide controls</button></div>
 </dialog>
 </main>
-<script src="camera.js"></script><script src="rig.js"></script><script src="scene.js"></script><script src="ambience.js"></script><script src="walk.js"></script>
+<script src="camera.js"></script><script src="rig.js"></script><script src="scene.js"></script><script src="ambience.js"></script><script src="desk.js"></script><script src="walk.js"></script>
 </body>
 </html>

@@ -1,14 +1,34 @@
 # Bloom
 
-Walk a crescent of flowers under the lights of a full arena. Download `index.html` and open it in a WebGL 2 browser. Press **2** to step onto the stage or **3** for the runway. Move with **W A S D**, drag to look around and press **L** to change the lights.
+Walk through a crescent of flowers, step up to the mic and look out over a full arena. Bloom runs in a WebGL 2 browser, with an optional WebXR mode for headsets.
 
-## Immersive VR
+![The view from the microphone, with the lyrics monitor beside the flower runway](docs/monitor.png)
 
-Open the page over HTTPS in a WebXR browser and choose **Enter VR** when available. Walk with the left stick and turn with the right. The left trigger moves you between the microphone and runway. The right trigger changes the lighting.
+## Try it
 
-## Live microphone
+1. Download [index.html](https://github.com/jjmata/bloom/raw/refs/heads/main/index.html) and open the saved file in your browser. The stage runs offline.
+2. Press **2** to stand at the mic. Use **[** and **]** to step through the sample lines on the monitor.
+3. Open **Desk → Stage monitor** to paste your own lyrics or import a text file. The white line is the current cue. The pink line comes next.
+4. Put on headphones and start at low volume. Select **Mic → Enable mic**, allow access and walk closer to the stand. Adjust the PA level and echo to taste. Bloom monitors your voice locally without recording or uploading it.
 
-Put on headphones and start with low volume. Select **Mic**, choose **Enable mic** and allow microphone access. Walk toward or away from the stand to change the vocal level. Use the mic panel to adjust PA level and echo. Voice monitoring runs locally.
+**Desk → Listen** loads an official Spotify or Apple Music player from a shared song, album or playlist link. Loading a player stops the mic and audience sound. Leaving Listen closes the player. For a performance, play music separately and advance your cues manually. The player requires an internet connection and may offer only a preview.
+
+## Controls
+
+| Action | Desktop | VR |
+| --- | --- | --- |
+| Walk | W A S D | Left stick |
+| Look or turn | Drag or arrow keys | Head tracking or right stick sideways |
+| Change position | 1 balcony, 2 mic, 3 runway, 4 overhead | Left trigger switches between mic and runway |
+| Change lighting | L | Right trigger |
+| Previous or next line | [ or ] | Right stick up or down |
+| Microphone | V opens settings or turns off an active mic | Right grip toggles mute |
+
+For a headset, open the page over HTTPS in a WebXR browser. Prepare your lyrics and enable the mic before selecting **Enter VR**. If the button is missing, open **?** for the browser's VR status.
+
+## Revisions
+
+The first four playable commits preserve the original stage, Quest support, live microphone and mixing desk builds in order. Each includes the matching source and a standalone game at the same path.
 
 ## Development
 
@@ -23,4 +43,4 @@ Commit the source and rebuilt HTML together. To try an older version, select a c
 
 ## License
 
-[MIT](LICENSE)
+Bloom is available under the [MIT License](LICENSE). Third-party players, music and any lyrics you supply remain subject to their respective terms and rights.

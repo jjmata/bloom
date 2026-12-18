@@ -1,0 +1,183 @@
+// Local rehearsal desk. Only an explicit click can load an official player.
+// No playback events, audio, credentials or lyric data pass between the two views.
+(function(G){
+ 'use strict';
+ const demo=['We missed the last train home','So we sang until the first','You took the high notes','I took the harmonies','The night guard tapped his keys','And waved us through the gate','We had the whole place dancing','At a quarter after eight'];
+ function parseLink(raw){
+  if(typeof raw!=='string'||raw.length>2400)return null;
+  try{
+   const u=new URL(raw.trim());
+   if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
+   if(u.hostname==='open.spotify.com'){
+    const m=u.pathname.match(/^\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist)\/([A-Za-z0-9]{22})\/?$/);
+    if(!m)return null;
+    const path='/'+m[1]+'/'+m[2];
+    return {provider:'Spotify',external:'https://open.spotify.com'+path,embed:'https://open.spotify.com/embed'+path,kind:m[1]};
+   }
+   if(u.hostname==='music.apple.com'||u.hostname==='embed.music.apple.com'){
+    const path=u.pathname.replace(/\/$/,'');
+    const m=path.match(/^\/([a-z]{2})\/(album|song|playlist)\/(?:[^/]+\/)?([a-z0-9._-]+)$/i);
+    if(!m||/%(?:2f|5c|00)/i.test(path))return null;
+    const playlist=m[2]==='playlist';
+    if(playlist?!/^pl\.[a-z0-9_-]+$/i.test(m[3]):!/^\d+$/.test(m[3]))return null;
+    const songID=u.searchParams.get('i');
+    const suffix=(m[2]==='album'&&/^\d+$/.test(songID))?'?i='+songID:'';
+    return {provider:'Apple Music',external:'https://music.apple.com'+path+suffix,embed:'https://embed.music.apple.com'+path+suffix,kind:suffix?'song':m[2]};
+   }
+  }catch{}
+  return null;
+ }
+ function cueLines(text){
+  const rows=[];
+  for(let s of text.split(/\r?\n|\r/)){
+   s=s.replace(/^\s*(\[\d+:\d{2}(?:[.:]\d+)?\])+\s*/,'').trim().replace(/\s+/g,' ');
+   if(!s)continue;
+   let buf='';
+   for(let word of s.split(' ')){
+    if(buf&&buf.length+1+word.length>38){rows.push(buf);buf=''}
+    if(word.length>38){
+     const letters=Array.from(word);
+     for(let j=0;j<letters.length;j+=38)rows.push(letters.slice(j,j+38).join(''));
+    }else buf+= (buf?' ':'')+word;
+   }
+   if(buf)rows.push(buf);
+  }
+  return rows;
+ }
+ function drawCard(canvas,lines,number){
+  canvas.width=1280;canvas.height=640;
+  const g=canvas.getContext('2d');
+  const bg=g.createLinearGradient(0,0,0,640);bg.addColorStop(0,'#18151e');bg.addColorStop(1,'#09080e');
+  g.fillStyle=bg;g.fillRect(0,0,1280,640);
+  const N=lines.length;
+  function phrase(s,y,px,maxwidth,style,ink,align='center',x=640){
+   if(!s)return;
+   const font=size=>style+' '+size+'px system-ui, -apple-system, Arial, sans-serif';
+   g.font=font(px);
+   const w=g.measureText(s).width;
+   if(w>maxwidth)g.font=font(Math.floor(px*maxwidth/w));
+   g.textAlign=align;g.textBaseline='middle';g.fillStyle=ink;g.fillText(s,x,y,maxwidth);
+  }
+  g.fillStyle='#ffb4d0';g.fillRect(54,50,12,36);
+  phrase('BLOOM',70,37,290,700,'#ffd0e2','left',87);
+  phrase(N?(number+1)+'   /   '+N:'—',70,36,440,600,'#d2cbd5','right',1224);
+  g.fillStyle='#443b49';g.fillRect(54,121,1172,3);
+  if(!N)phrase('Add lyrics at the desk',316,68,1140,500,'#c6bfcc');
+  if(N){
+   phrase(lines[number],270,107,1160,700,'#fffaf6');
+   phrase(lines[number+1],441,68,1140,500,'#edabc6');
+   g.fillStyle='#3b3442';g.fillRect(54,578,1172,10);
+   g.fillStyle='#fcafcd';g.fillRect(54,578,Math.round(1172*(number+1)/N),10);
+  }
+  return canvas;
+ }
+ function makeDesk({$,quiet,go,showMix,freeze,redraw}){
+  const desk=$('desk'),text=$('cueText'),host=$('playerHost'),link=$('songLink'),on=$('screenOn');
+  let lines=demo.slice(),i=0,card=null,listen=true,here=false,renderer=null,frame=null;
+  const el=name=>document.createElement(name);
+  text.value=demo.join('\n');on.checked=true;
+  function repaint(){
+   card=null;
+   const label=lines.length?(i+1)+' / '+lines.length:'0 / 0';
+   $('cueCount').textContent=label;$('previewCount').textContent=label;
+   for(const name of ['cuePrev','previewPrev'])$(name).disabled=i<=0;
+   for(const name of ['cueNext','previewNext'])$(name).disabled=i>=lines.length-1;
+   $('cueBar').hidden=!here||!on.checked||!lines.length;
+   $('tip').hidden=!$('cueBar').hidden;
+   if(desk.open&&!listen&&document.createElement)$('cuePreview').replaceChildren(getCard());
+   redraw();
+  }
+  function getCard(){return card||(card=drawCard(el('canvas'),lines,i))}
+  function step(n){
+   const next=Math.max(0,Math.min(lines.length-1,i+n));
+   if(next!==i){i=next;repaint()}
+  }
+  function revise(){
+   const kept=lines[i];
+   lines=cueLines(text.value);
+   i=lines[i]===kept?i:0;
+   $('cueMessage').textContent=lines.length?'Long lines wrap into shorter cues. Advance them manually.':'Add text to display the monitor.';
+   repaint();
+  }
+  function eject(){
+   if(frame){host.replaceChildren();frame=null}
+   host.hidden=true;$('playerEmpty').hidden=false;$('launchSong').hidden=true;
+   $('playerTitle').textContent='Player';
+   $('linkMessage').textContent='Listening turns off the mic and audience. The player closes when you leave Listen.';
+   $('playNote').textContent='For the performance, start your song in the music app, then return to Bloom and enable your mic.';
+  }
+  function load(){
+   const item=parseLink(link.value);
+   if(!item){
+    eject();$('linkMessage').textContent='Paste a full share URL from open.spotify.com or music.apple.com. Short links and iframe code are unsupported.';
+    return;
+   }
+   eject();quiet();
+   const player=el('iframe');
+   player.title=item.provider+' '+item.kind+' player';
+   player.width='100%';player.height=(item.kind==='track'||item.kind==='song')?'175':item.provider==='Spotify'?'352':'450';
+   player.allow='autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
+   player.setAttribute('allowfullscreen','');player.setAttribute('frameborder','0');
+   player.referrerPolicy='strict-origin-when-cross-origin';
+   player.src=item.embed;
+   frame=player;
+   $('launchSong').href=item.external;$('launchSong').hidden=false;
+   $('playerTitle').textContent=item.provider;
+   $('linkMessage').textContent='Stage audio is off. Leaving Listen closes this player.';
+   $('playNote').textContent='Preview only or blank player? Open separately to sign in and play in the music service.';
+   $('playerEmpty').hidden=true;host.hidden=false;host.replaceChildren(player);
+  }
+  function switchMode(isListen){
+   if(!isListen)eject();
+   listen=isListen;$('listenView').hidden=!listen;$('lyricView').hidden=listen;
+   $('showMusic').setAttribute('aria-pressed',String(listen));$('showCues').setAttribute('aria-pressed',String(!listen));
+   if(!listen)repaint();
+  }
+  function close(){
+   eject();if(desk.open)desk.close();redraw();
+  }
+  function open(){
+   freeze();desk.showModal();switchMode(listen);
+  }
+  $('deskBtn').onclick=open;$('deskClose').onclick=close;
+  desk.addEventListener('cancel',eject);desk.addEventListener('close',eject);
+  window.addEventListener('pagehide',eject);
+  $('loadPlayer').onclick=load;
+  link.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();load()}});
+  $('showMusic').onclick=()=>switchMode(true);$('showCues').onclick=()=>switchMode(false);
+  $('toMic').onclick=()=>{close();go()};
+  $('deskMic').onclick=()=>{close();showMix()};
+  $('cuePrev').onclick=$('previewPrev').onclick=()=>step(-1);
+  $('cueNext').onclick=$('previewNext').onclick=()=>step(1);
+  $('demoCues').onclick=()=>{text.value=demo.join('\n');i=0;on.checked=true;revise()};
+  $('clearCues').onclick=()=>{text.value='';revise();text.focus()};
+  text.oninput=revise;on.onchange=repaint;
+  $('cueFile').onchange=async e=>{
+   const input=e.target,f=input.files?.[0];if(!f)return;
+   try{
+    if(f.size>128000)throw Error();
+    const value=await f.text();
+    if(value.length>32000||value.includes('\0'))throw Error();
+    text.value=value;i=0;on.checked=true;revise();
+   }catch{$('cueMessage').textContent='Use a plain text file of up to 32,000 characters.'}
+   input.value='';
+  };
+  repaint();
+  return {
+   open,step,
+   get shown(){return desk.open},
+   get enabled(){return !!(on.checked&&lines.length)},
+   atMic(value){
+    here=value;
+    $('cueBar').hidden=!here||!on.checked||!lines.length;$('tip').hidden=!$('cueBar').hidden;
+   },
+   restore(){renderer=null},
+   paint(gl,vp,eye){
+    if(!on.checked||!lines.length||!gl.createShader||!document.createElement)return;
+    if(!renderer)renderer=G.createCueScreen(gl);
+    renderer.render(vp,eye,getCard());
+   }
+  };
+ }
+ G.BloomDesk={parseLink,demo,cueLines,drawCard,makeDesk};
+})(globalThis);

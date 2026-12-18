@@ -25,7 +25,7 @@ function look(eye,target,fov){
 function startCamera(i,aspect=1.7){
  const distance=min(1.32,max(1,1.53/aspect));
  if(i===0)return look([1.38,12.47*distance,28.8*distance-.5],[0,1.69,-3.4],max(42.25,min(105,Math.atan(.532/(aspect*distance))*360/PI)));
- if(i===1)return look([.095,1.63,-10.11],[-1.48,.04,2],74);
+ if(i===1)return look([.045,1.63,-9.665],[-.50,1.01,-8.665],max(66,min(126,Math.atan(.56/aspect)*360/PI)));
  if(i===2)return look([10.24,1.64,-.35],[2.4,1.12,-12.85],72);
  if(i===3)return look([.02,21.6,-1.5],[0,0,-4.52],max(72,min(125,Math.atan(.81/aspect)*360/PI)));
  return look([-8,1.64,-6.83],[7,.07,-12.8],72)
