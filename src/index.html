@@ -61,6 +61,10 @@
  <div id="tip"><svg><use href="#mouseIcon"/></svg><div id="instruction">Drag to orbit<br>Scroll to zoom</div></div>
 </div>
 <div id="joystick" hidden><div></div></div>
+<aside id="visits" class="hud" hidden aria-label="Analytics cookies">
+ <span>Allow <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">Google Analytics</a> cookies to count visits?</span>
+ <button id="declineVisits">Decline</button><button id="allowVisits">Allow</button>
+</aside>
 <div id="loading" role="status"><svg><use href="#iris"/></svg><span>Lighting the stage…</span></div>
 <div id="msg" role="status" hidden></div>
 <dialog id="desk" aria-labelledby="deskTitle">
@@ -120,7 +124,7 @@
 </dialog>
 <dialog id="mix" aria-labelledby="mixTitle">
  <div class="row"><h2 id="mixTitle">Stage mic</h2><button id="mixClose" aria-label="Close sound controls" class="disc">×</button></div>
- <p>Use headphones and start with the volume low. Your voice plays back live on this device. Nothing is recorded or uploaded.</p>
+ <p>Use headphones and start with the volume low. Your voice plays back on this device. Bloom never records or uploads your voice.</p>
  <div class="mixStrip">
   <div class="row"><span><i id="mixLight"></i>Vocal output</span><span id="micDistance">Off</span></div>
   <div id="meter"><i id="meterFill"></i></div>
@@ -156,8 +160,14 @@
  </dl>
  <p>On touchscreens, use the thumbstick to walk and drag anywhere else to look around. Double-tap to show or hide controls.</p>
  <div class="actions"><button id="freeze">Pause lights</button><button id="hide">Hide controls</button></div>
+ <section id="visitSettings" hidden>
+  <p>Google Analytics cookies · <strong id="visitStatus"></strong></p>
+  <p>With your permission, Bloom measures visits and referral sources. Your voice, lyrics and song choices stay out of Analytics. <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">How Google uses data</a></p>
+  <button id="resetVisits">Reset cookie choice</button>
+ </section>
 </dialog>
 </main>
+<script src="analytics.js"></script>
 <script src="camera.js"></script><script src="rig.js"></script><script src="scene.js"></script><script src="ambience.js"></script><script src="desk.js"></script><script src="walk.js"></script>
 </body>
 </html>

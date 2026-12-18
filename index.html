@@ -220,6 +220,16 @@ dd{margin:0;text-align:right;color:var(--pink)}
  .top .icons{flex-wrap:wrap}
 }
 @media(max-height:480px){#stage:has(#joystick:not([hidden])) #cueBar{bottom:62px}}
+
+#visits{width:max-content;max-width:94vw;left:50%;right:auto;transform:translateX(-50%);bottom:calc(var(--bottom) + 72px);border:1px solid #ffffff38;background:#15111cef;box-shadow:0 4px 24px #0c001828;border-radius:24px;padding:6px 7px 6px 18px;gap:7px;font-size:14px;pointer-events:auto}
+#visits span{margin-right:7px}
+#visits button,#resetVisits{border-radius:24px;background:#ffffff18;border:1px solid #fff2;font-size:14px;padding:9px 14px}
+#visits button:hover,#resetVisits:hover{background:#ffffff31}
+#visits a,#visitSettings a,#visitStatus{color:var(--pink)}
+#visitSettings{border-top:1px solid #ffffff21;margin-top:18px}
+#visitSettings p{font-size:14px}
+@media(max-width:850px),(max-height:540px){#visits{bottom:auto;top:calc(max(18px,env(safe-area-inset-top)) + 57px)}}
+@media(max-width:540px){#visits{flex-wrap:wrap;justify-content:center;text-align:center;padding:10px 12px;max-width:min(94vw,360px);font-size:13px}#visits span{width:100%;margin:0}#visits button{flex:1}}
 </style>
 </head>
 <body>
@@ -274,6 +284,10 @@ dd{margin:0;text-align:right;color:var(--pink)}
  <div id="tip"><svg><use href="#mouseIcon"/></svg><div id="instruction">Drag to orbit<br>Scroll to zoom</div></div>
 </div>
 <div id="joystick" hidden><div></div></div>
+<aside id="visits" class="hud" hidden aria-label="Analytics cookies">
+ <span>Allow <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">Google Analytics</a> cookies to count visits?</span>
+ <button id="declineVisits">Decline</button><button id="allowVisits">Allow</button>
+</aside>
 <div id="loading" role="status"><svg><use href="#iris"/></svg><span>Lighting the stage…</span></div>
 <div id="msg" role="status" hidden></div>
 <dialog id="desk" aria-labelledby="deskTitle">
@@ -333,7 +347,7 @@ dd{margin:0;text-align:right;color:var(--pink)}
 </dialog>
 <dialog id="mix" aria-labelledby="mixTitle">
  <div class="row"><h2 id="mixTitle">Stage mic</h2><button id="mixClose" aria-label="Close sound controls" class="disc">×</button></div>
- <p>Use headphones and start with the volume low. Your voice plays back live on this device. Nothing is recorded or uploaded.</p>
+ <p>Use headphones and start with the volume low. Your voice plays back on this device. Bloom never records or uploads your voice.</p>
  <div class="mixStrip">
   <div class="row"><span><i id="mixLight"></i>Vocal output</span><span id="micDistance">Off</span></div>
   <div id="meter"><i id="meterFill"></i></div>
@@ -369,8 +383,98 @@ dd{margin:0;text-align:right;color:var(--pink)}
  </dl>
  <p>On touchscreens, use the thumbstick to walk and drag anywhere else to look around. Double-tap to show or hide controls.</p>
  <div class="actions"><button id="freeze">Pause lights</button><button id="hide">Hide controls</button></div>
+ <section id="visitSettings" hidden>
+  <p>Google Analytics cookies · <strong id="visitStatus"></strong></p>
+  <p>With your permission, Bloom measures visits and referral sources. Your voice, lyrics and song choices stay out of Analytics. <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">How Google uses data</a></p>
+  <button id="resetVisits">Reset cookie choice</button>
+ </section>
 </dialog>
 </main>
+<script>
+(() => {
+  'use strict';
+  // The same HTML also ships as a download and can be hosted by forks.
+  const site = 'https://jjmata.github.io/bloom/';
+  const page = location.origin + location.pathname;
+  if (page !== site && page !== site + 'index.html') return;
+
+  const id = 'G-T78E99RMCY';
+  const key = 'bloom.analytics.v1';
+  const prompt = document.getElementById('visits');
+  const settings = document.getElementById('visitSettings');
+  const status = document.getElementById('visitStatus');
+  const reset = document.getElementById('resetVisits');
+  let started = false;
+
+  function start() {
+    if (started) return;
+    started = true;
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { window.dataLayer.push(arguments); }
+    gtag('consent', 'default', {
+      analytics_storage: 'granted', ad_storage: 'denied',
+      ad_user_data: 'denied', ad_personalization: 'denied'
+    });
+    gtag('js', new Date());
+    gtag('config', id, {
+      page_location: site,
+      page_referrer: document.referrer ? new URL(document.referrer).origin : '',
+      cookie_path: '/bloom/', cookie_prefix: 'bloom',
+      allow_google_signals: false, allow_ad_personalization_signals: false
+    });
+    const tag = document.createElement('script');
+    tag.async = true;
+    tag.referrerPolicy = 'no-referrer';
+    tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+    document.head.appendChild(tag);
+  }
+
+  function apply(choice) {
+    const enabled = choice === 'allow';
+    const decided = enabled || choice === 'decline';
+    prompt.hidden = decided;
+    settings.hidden = false;
+    status.textContent = enabled ? 'Allowed' : decided ? 'Declined' : 'Off';
+    reset.hidden = !decided;
+    window['ga-disable-' + id] = !enabled;
+    if (enabled) start();
+    else if (started) {
+      for (const pair of document.cookie.split(';')) {
+        const name = pair.trim().split('=')[0];
+        if (/^bloom_+ga(?:_|$)/.test(name)) {
+          document.cookie = name + '=; Max-Age=0; Path=/bloom/; Secure';
+        }
+      }
+    }
+  }
+
+  function choose(choice) {
+    try {
+      if (choice) localStorage.setItem(key, choice);
+      else localStorage.removeItem(key);
+    } catch { /* The choice still works for this page when storage is blocked. */ }
+    apply(choice);
+  }
+
+  document.getElementById('allowVisits').onclick = () => choose('allow');
+  document.getElementById('declineVisits').onclick = () => choose('decline');
+  prompt.addEventListener('keydown', e => {
+    if (e.code === 'Space') e.stopPropagation();
+  });
+  reset.onclick = () => {
+    choose(null);
+    document.getElementById('manual').close();
+    document.getElementById('declineVisits').focus();
+  };
+  window.addEventListener('storage', e => {
+    if (e.key === key || e.key === null) apply(e.newValue);
+  });
+  let choice;
+  try { choice = localStorage.getItem(key); } catch {}
+  apply(choice);
+})();
+
+</script>
 <script>
 (function(G){
 'use strict';

@@ -13,6 +13,14 @@ Walk through a crescent of flowers, step up to the mic and look out over a full 
 
 **Desk → Listen** loads an official Spotify or Apple Music player from a shared song, album or playlist link. Loading a player stops the mic and audience sound. Leaving Listen closes the player. For a performance, play music separately and advance your cues manually. The player requires an internet connection and may offer only a preview.
 
+## Traffic measurement
+
+Only the [GitHub Pages version](https://jjmata.github.io/bloom/) loads Google Analytics, and only after you allow analytics cookies. You can play without choosing or decline. Open **? → Reset cookie choice** to turn off measurement and choose again. The preference is stored in your browser.
+
+Bloom measures visits and referral sources. It excludes URL parameters, song selections, lyrics and microphone data from the analytics configuration. Keep enhanced measurement off in the web stream to avoid collecting link clicks and form interactions. [How Google uses data](https://policies.google.com/technologies/partner-sites).
+
+Downloads, local previews and forks skip the tag. If you move the public site, update the URL and cookie path in [src/analytics.js](src/analytics.js) and the GA4 web stream.
+
 ## Controls
 
 | Action | Desktop | VR |
