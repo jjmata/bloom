@@ -45,6 +45,7 @@ function draw(m,primitive=gl.TRIANGLES){
 }
 const shared=`
 uniform mat4 vp;
+uniform float mode;
 uniform vec3 eye,pink,blue,gold;
 uniform float clock;
 uniform vec4 beams[12];
@@ -82,6 +83,7 @@ out vec3 w,n,col;
 flat out int type;
 void main(){
  type=int(kind+.5);uv=attr;n=normal;col=tint;w=pos;
+ if(type==2&&mode>0.)n=pool(w.xz);
  if(type==4){
    float wt=clamp(pos.y,0.,1.);
    w.x+=wt*.032*sin(1.26*clock+pos.x+pos.z*.5);
@@ -114,13 +116,24 @@ vec3 stage(vec3 v){
  float grain=noise(p*vec2(93.,187.));
  vec3 rd=reflect(-v,vec3(0.,1.,0.));
  rd=normalize(rd+vec3(.012*(grain-.5),.013*(noise(p*40.)-.5),.005*(grain-.5)));
- vec3 c=vec3(.035,.030,.047)+.174*pool(p);
+ vec3 c=vec3(.035,.030,.047)+.174*(mode>0.?n:pool(p));
  float fres=.17+.83*pow(1.-sat(v.y),3.);
  vec3 refl=texture(screen,vec2(atan(rd.x,rd.z)*.63662,.93-rd.y*1.36),3.5).rgb;
  c+=refl*(.34+.55*fres);
  for(int i=0;i<12;i++){
     vec3 L=normalize(lamp[i].xyz-w);
     float q=max(0.,dot(rd,L));
+    // The headset uses rational specular lobes and interpolated pools.
+    if(mode>0.){
+      float delta=max(0.,1.-q);
+      float tight=1./(1.+640.*delta);
+      float wash=1./(1.+53.*delta);
+      vec2 flatL=L.xz*inversesqrt(max(.00001,dot(L.xz,L.xz)));
+      vec2 flatR=rd.xz*inversesqrt(max(.00001,dot(rd.xz,rd.xz)));
+      float shaft=1./(1.+1250.*max(0.,1.-dot(flatR,flatL))+4.7*abs(rd.y-L.y));
+      c+=cue(i)*(.89*tight*tight+.13*wash*wash+.92*shaft*shaft)*(.76+1.19*fres);
+      continue;
+    }
     float a=pow(q,1200.)*.92+pow(q,76.)*.17;
     vec2 d=normalize(rd.xz+vec2(.0001))-normalize(L.xz+vec2(.0001));
     float streak=exp(-dot(d,d)*1150.-abs(rd.y-L.y)*7.);
@@ -437,7 +450,6 @@ layout(location=1) in float size;
 layout(location=2) in vec3 color;
 layout(location=3) in float power;
 layout(location=4) in float seed;
-uniform float mode;
 out vec3 shade;
 out float focus;
 void main(){
@@ -549,7 +561,7 @@ function lightPlot(time,palette){
  prepare(paths,mist,13);prepare(lights,lamps,9);
 }
 let lastT,prev='';let colors;
-function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=true){
+function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=true,immersive=false){
  const key=String(preset);
  if(lastT!==time||prev!==key){
   colors=typeof preset==='number'?moods[preset]:preset;
@@ -565,7 +577,7 @@ function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=tr
  }
  gl.depthMask(true);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
  if(clear){gl.clearColor(.018,.012,.034,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
- let u=use(surface);
+ let u=use(surface);gl.uniform1f(u.mode,immersive?1:0);
  gl.uniform1i(u.screen,0);gl.uniform1i(u.foliage,1);gl.uniform1i(u.pit,2);gl.uniform1i(u.meadow,3);
  draw(hard);draw(fixtures);if(eye[1]>19)draw(floorCrowd);else draw(house);draw(garden);
  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false);

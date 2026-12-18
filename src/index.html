@@ -33,7 +33,7 @@
 <div class="top hud">
  <h1><svg><use href="#iris"/></svg>Bloom</h1>
  <div class="icons">
-  <button id="vr" class="disc" hidden aria-label="Enter VR" title="Enter VR"><svg><use href="#vrIcon"/></svg></button>
+  <button id="vr" class="disc" hidden aria-label="Enter VR" title="Enter VR"><svg><use href="#vrIcon"/></svg><span id="xrLabel">Enter VR</span></button>
   <button id="audio" class="disc" aria-label="Enable audience sound" aria-pressed="false" title="Enable audience sound (M)"><svg><use href="#soundOff"/></svg></button>
   <button id="help" class="disc" aria-label="Stage controls" title="Stage controls (?)"><svg><use href="#helpIcon"/></svg></button>
   <button id="full" class="disc" aria-label="Enter fullscreen" title="Fullscreen (F)"><svg><use href="#expand"/></svg></button>
@@ -57,6 +57,12 @@
 <div id="msg" role="status" hidden></div>
 <dialog id="manual">
  <div class="row"><h2>Stage controls</h2><button id="close" aria-label="Close" class="disc">×</button></div>
+ <section id="xrHelp">
+ <h3>Quest Browser</h3>
+ <p id="xrDetails">Checking VR availability…</p>
+ <p id="xrReport" hidden></p>
+ <dl><dt>Left stick</dt><dd>Walk</dd><dt>Right stick</dt><dd>Turn 30°</dd><dt>Left trigger</dt><dd>Mic / runway</dd><dt>Right trigger</dt><dd>Change lighting</dd></dl>
+ </section>
  <p>Select <strong>On stage</strong> for the microphone or <strong>Runway</strong> for a walk along the flowers.</p>
  <dl>
  <dt>Walk</dt><dd>W A S D</dd>

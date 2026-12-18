@@ -100,6 +100,16 @@ dd{margin:0;text-align:right;color:var(--pink)}
 }
 @media(max-height:480px) and (max-width:680px){.lighting{bottom:63px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+#vr{border-radius:28px;width:auto;min-width:44px;gap:9px;background:#ffecf3;color:#22101d;padding:0 17px;font-size:15px;font-weight:620}
+#vr:disabled{opacity:.62}
+#xrHelp{padding:15px 16px 1px;margin:16px 0;border-radius:15px;background:#ffffff0c}
+#xrHelp h3{font-size:16px;font-weight:550;margin:0}
+#xrHelp p{font-size:14px;margin:.5em 0}
+#xrHelp dl{font-size:14px;border:0;padding:0;margin:12px 0 16px;gap:5px}
+#xrReport{color:var(--pink)}
+@media(max-width:510px){#vr{font-size:14px;padding:0 12px}#vr svg{display:none}}
+@media(max-width:400px){.top:has(#vr:not([hidden])) h1{font-size:24px}.top:has(#vr:not([hidden])) h1 svg{display:none}}
 </style>
 </head>
 <body>
@@ -126,7 +136,7 @@ dd{margin:0;text-align:right;color:var(--pink)}
 <div class="top hud">
  <h1><svg><use href="#iris"/></svg>Bloom</h1>
  <div class="icons">
-  <button id="vr" class="disc" hidden aria-label="Enter VR" title="Enter VR"><svg><use href="#vrIcon"/></svg></button>
+  <button id="vr" class="disc" hidden aria-label="Enter VR" title="Enter VR"><svg><use href="#vrIcon"/></svg><span id="xrLabel">Enter VR</span></button>
   <button id="audio" class="disc" aria-label="Enable audience sound" aria-pressed="false" title="Enable audience sound (M)"><svg><use href="#soundOff"/></svg></button>
   <button id="help" class="disc" aria-label="Stage controls" title="Stage controls (?)"><svg><use href="#helpIcon"/></svg></button>
   <button id="full" class="disc" aria-label="Enter fullscreen" title="Fullscreen (F)"><svg><use href="#expand"/></svg></button>
@@ -150,6 +160,12 @@ dd{margin:0;text-align:right;color:var(--pink)}
 <div id="msg" role="status" hidden></div>
 <dialog id="manual">
  <div class="row"><h2>Stage controls</h2><button id="close" aria-label="Close" class="disc">×</button></div>
+ <section id="xrHelp">
+ <h3>Quest Browser</h3>
+ <p id="xrDetails">Checking VR availability…</p>
+ <p id="xrReport" hidden></p>
+ <dl><dt>Left stick</dt><dd>Walk</dd><dt>Right stick</dt><dd>Turn 30°</dd><dt>Left trigger</dt><dd>Mic / runway</dd><dt>Right trigger</dt><dd>Change lighting</dd></dl>
+ </section>
  <p>Select <strong>On stage</strong> for the microphone or <strong>Runway</strong> for a walk along the flowers.</p>
  <dl>
  <dt>Walk</dt><dd>W A S D</dd>
@@ -504,6 +520,7 @@ function draw(m,primitive=gl.TRIANGLES){
 }
 const shared=`
 uniform mat4 vp;
+uniform float mode;
 uniform vec3 eye,pink,blue,gold;
 uniform float clock;
 uniform vec4 beams[12];
@@ -541,6 +558,7 @@ out vec3 w,n,col;
 flat out int type;
 void main(){
  type=int(kind+.5);uv=attr;n=normal;col=tint;w=pos;
+ if(type==2&&mode>0.)n=pool(w.xz);
  if(type==4){
    float wt=clamp(pos.y,0.,1.);
    w.x+=wt*.032*sin(1.26*clock+pos.x+pos.z*.5);
@@ -573,13 +591,24 @@ vec3 stage(vec3 v){
  float grain=noise(p*vec2(93.,187.));
  vec3 rd=reflect(-v,vec3(0.,1.,0.));
  rd=normalize(rd+vec3(.012*(grain-.5),.013*(noise(p*40.)-.5),.005*(grain-.5)));
- vec3 c=vec3(.035,.030,.047)+.174*pool(p);
+ vec3 c=vec3(.035,.030,.047)+.174*(mode>0.?n:pool(p));
  float fres=.17+.83*pow(1.-sat(v.y),3.);
  vec3 refl=texture(screen,vec2(atan(rd.x,rd.z)*.63662,.93-rd.y*1.36),3.5).rgb;
  c+=refl*(.34+.55*fres);
  for(int i=0;i<12;i++){
     vec3 L=normalize(lamp[i].xyz-w);
     float q=max(0.,dot(rd,L));
+    // The headset uses rational specular lobes and interpolated pools.
+    if(mode>0.){
+      float delta=max(0.,1.-q);
+      float tight=1./(1.+640.*delta);
+      float wash=1./(1.+53.*delta);
+      vec2 flatL=L.xz*inversesqrt(max(.00001,dot(L.xz,L.xz)));
+      vec2 flatR=rd.xz*inversesqrt(max(.00001,dot(rd.xz,rd.xz)));
+      float shaft=1./(1.+1250.*max(0.,1.-dot(flatR,flatL))+4.7*abs(rd.y-L.y));
+      c+=cue(i)*(.89*tight*tight+.13*wash*wash+.92*shaft*shaft)*(.76+1.19*fres);
+      continue;
+    }
     float a=pow(q,1200.)*.92+pow(q,76.)*.17;
     vec2 d=normalize(rd.xz+vec2(.0001))-normalize(L.xz+vec2(.0001));
     float streak=exp(-dot(d,d)*1150.-abs(rd.y-L.y)*7.);
@@ -896,7 +925,6 @@ layout(location=1) in float size;
 layout(location=2) in vec3 color;
 layout(location=3) in float power;
 layout(location=4) in float seed;
-uniform float mode;
 out vec3 shade;
 out float focus;
 void main(){
@@ -1008,7 +1036,7 @@ function lightPlot(time,palette){
  prepare(paths,mist,13);prepare(lights,lamps,9);
 }
 let lastT,prev='';let colors;
-function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=true){
+function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=true,immersive=false){
  const key=String(preset);
  if(lastT!==time||prev!==key){
   colors=typeof preset==='number'?moods[preset]:preset;
@@ -1024,7 +1052,7 @@ function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=tr
  }
  gl.depthMask(true);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
  if(clear){gl.clearColor(.018,.012,.034,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
- let u=use(surface);
+ let u=use(surface);gl.uniform1f(u.mode,immersive?1:0);
  gl.uniform1i(u.screen,0);gl.uniform1i(u.foliage,1);gl.uniform1i(u.pit,2);gl.uniform1i(u.meadow,3);
  draw(hard);draw(fixtures);if(eye[1]>19)draw(floorCrowd);else draw(house);draw(garden);
  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false);
@@ -1233,11 +1261,11 @@ return {render,moods};
 const $=id=>document.getElementById(id), canvas=$('arena'),stage=$('stage'),box=$('manual');
 const C=BloomCam,{sin,cos,hypot,max,min,PI}=Math,clamp=(a,l,h)=>max(l,min(h,a));
 const viewButtons=Array.from($('views').children),lights=Array.from($('swatches').children);
-const tactile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
+const tactile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0||/OculusBrowser|Quest|Meta Horizon/i.test(navigator.userAgent||'');
 const status=$('msg');let delay;
 function tell(text){clearTimeout(delay);status.textContent=text;status.hidden=false;delay=setTimeout(()=>status.hidden=true,2100)}
 function fatal(text){$('loading').hidden=false;$('loading').querySelector('span').textContent=text}
-const gl=canvas.getContext('webgl2',{alpha:false,antialias:true,depth:true,powerPreference:'high-performance',preserveDrawingBuffer:false});
+const gl=canvas.getContext('webgl2',{alpha:false,antialias:!/OculusBrowser|Quest/i.test(navigator.userAgent||''),depth:true,powerPreference:'high-performance',preserveDrawingBuffer:false});
 if(!gl){fatal('Bloom needs WebGL 2. Open this file in a browser with hardware acceleration enabled.');return}
 let images,scene;
 try{
@@ -1245,7 +1273,7 @@ try{
    const img=new Image();img.onload=()=>ok(img);img.onerror=no;img.src=src;
  })));
  scene=createBloom(gl,images);
-}catch(e){console.error(e);fatal('The stage could not load. Try opening the complete file in Chrome or Safari.');return}
+}catch(e){console.error(e);fatal('The stage could not load. Open the complete file in Quest Browser, Chrome or Safari.');return}
 let cam,view=0,clock=1.25,look=0,colors=scene.moods[0].map(q=>q.slice()),playing=!matchMedia('(prefers-reduced-motion:reduce)').matches;
 let walking=false,sound=false,clean=false,stick=null,stickX=0,stickY=0,step=0,amp=0,walkPhase=0;
 let aspect=1,pixelRatio=1,quality=1,dirty=true,alive=true,session=null,space,last=0,work=0,samples=0;
@@ -1314,9 +1342,10 @@ function layout(reset=true){
  if(!walking&&reset)choose(view);
  dirty=true;
 }
+let pageFrame=0;
 function update(now){
  if(session)return;
- requestAnimationFrame(update);
+ pageFrame=requestAnimationFrame(update);
  if(!alive||document.hidden||box.open){last=now;return}
  const dt=clamp((now-last)*.001,.0001,.083);last=now;
  const held=code=>Number(keys.has(code));
@@ -1427,55 +1456,152 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
 window.addEventListener('blur',stop);
-document.addEventListener('visibilitychange',()=>{stop();dirty=true;last=performance.now();if(sound)hall.set(!document.hidden)});
-window.addEventListener('resize',layout);
+document.addEventListener('visibilitychange',()=>{stop();dirty=true;last=performance.now();if(sound)hall.set(!document.hidden||!!session)});
+window.addEventListener('resize',()=>{if(!session)layout()});
 canvas.onwebglcontextlost=e=>{e.preventDefault();alive=false;fatal('Restoring stage lighting…')};
 canvas.onwebglcontextrestored=()=>{scene=createBloom(gl,images);alive=dirty=true;$('loading').hidden=true};
 layout();choose(0);$('loading').hidden=true;
-requestAnimationFrame(update);
-// WebXR uses the same stage in metres, with head tracking and stick locomotion.
-if(navigator.xr&&isSecureContext){
- try{$('vr').hidden=!(await navigator.xr.isSessionSupported('immersive-vr'))}catch{}
+pageFrame=requestAnimationFrame(update);
+// Keep the two eye buffers separate even for wide light sprites. The stage origin
+// follows the tracked centre so a snap turn never moves the listener sideways.
+const vr=$('vr'),info=$('xrDetails'),entry=$('xrLabel'),report=$('xrReport');
+
+let busy=false,snap=false,heading=0,previous=null,lift=0,useFloor=true;
+let anchor=true,xrCount=0,xrFirst=0,xrLast=0,seenEyes=0,seenPads=0,issue='';
+let canEnter=false;
+function showState(label,description,ok=false){
+ canEnter=ok;
+ vr.hidden=false;
+ vr.disabled=false;
+ entry.textContent=label;
+ vr.title=ok?'Enter immersive VR':'View VR compatibility';
+ vr.setAttribute('aria-label',vr.title);
+ info.textContent=description;
 }
-let snap=0,xrHead=0;
-$('vr').onclick=async()=>{
+function flat(reason){
+ showState('VR info',reason+' You can still explore in 3D here. Select On stage or Runway, then use the thumbstick on the page to walk.');
+}
+async function checkVR(){
+ if(!window.isSecureContext&&!navigator.xr)return flat('This page did not open in a secure browser context. For immersive VR, use the same file on HTTPS in Quest Browser.');
+ if(!navigator.xr||typeof XRWebGLLayer==='undefined')return flat('This browser view does not expose WebXR. Try opening the page directly in Quest Browser.');
  try{
-  const s=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']});
-  session=s;stop();if(!walking)choose(1);
-  s.onend=()=>{session=null;gl.bindFramebuffer(gl.FRAMEBUFFER,null);last=performance.now();layout();requestAnimationFrame(update)};
-  await gl.makeXRCompatible();
-  s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl,{antialias:true,framebufferScaleFactor:.78}),depthNear:.045,depthFar:135});
-  space=await s.requestReferenceSpace('local-floor');last=0;
-  xrHead=cam.yaw;s.requestAnimationFrame(xrFrame);
- }catch(e){if(session)await session.end().catch(()=>{});tell('VR could not start on this device.')}
+  if(!await navigator.xr.isSessionSupported('immersive-vr'))return flat('This browser view does not offer immersive VR. Check WebXR permissions in the headset.');
+  showState('Enter VR','Immersive VR is available. Select Enter VR to start at the microphone, or choose Runway first.',true);
+ }catch(e){flat('The browser blocked the VR check. Check site permissions or try HTTPS.')}
+}
+function resetTracking(){previous=null;last=0;vx=vz=0;snap=false;anchor=true}
+function endVR(s){
+ if(session!==s)return;
+ session=null;space=null;resetTracking();stop();
+ gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+ last=performance.now();layout(false);samples=work=0;
+ if(xrCount){
+  const fps=xrCount>1&&xrLast>xrFirst?' · '+Math.round((xrCount-1)*1000/(xrLast-xrFirst))+' frames/s':'';
+  report.textContent='Last session · '+(seenEyes===2?'stereo':seenEyes+' view')+fps+' · '+seenPads+' controller'+(seenPads===1?'':'s')+' · '+(useFloor?'floor tracked':'estimated height');
+  report.hidden=false;
+ }
+ if(issue){info.textContent=issue;tell(issue)}
+ else if(xrCount)tell(report.textContent);
+ vr.disabled=false;busy=false;
+ cancelAnimationFrame(pageFrame);pageFrame=requestAnimationFrame(update);
+}
+vr.onclick=async()=>{
+ if(busy||session)return;
+ if(!canEnter){toggleHelp();return}
+ busy=true;vr.disabled=true;issue='';
+ let s;
+ try{
+  s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
+  session=s;cancelAnimationFrame(pageFrame);
+  xrFirst=xrLast=xrCount=seenEyes=seenPads=0;
+  s.addEventListener('end',()=>endVR(s));
+  stop();if(!walking)choose(1);resetTracking();
+  if(!gl.getContextAttributes()?.xrCompatible&&gl.makeXRCompatible)await gl.makeXRCompatible();
+  if(session!==s)return;
+  let room;
+  try{room=await s.requestReferenceSpace('local-floor');useFloor=true}
+  catch{room=await s.requestReferenceSpace('local');useFloor=false}
+  if(session!==s)return;
+  space=room;lift=0;
+  space.addEventListener('reset',()=>{if(session===s)resetTracking()});
+  s.addEventListener('visibilitychange',()=>{if(session===s){last=0;previous=null;vx=vz=0;snap=false}});
+  s.addEventListener('selectstart',e=>{
+   if(session!==s||s.visibilityState==='hidden'||s.visibilityState==='visible-blurred')return;
+   if(e.inputSource.handedness==='left'){choose(view===1?2:1);resetTracking()}
+   else cue((look+1)%scene.moods.length);
+  });
+  const layer=new XRWebGLLayer(s,gl,{antialias:false,alpha:false,depth:true,stencil:false,framebufferScaleFactor:.72});
+  try{if('fixedFoveation' in layer)layer.fixedFoveation=.5}catch{}
+  s.updateRenderState({baseLayer:layer,depthNear:.05,depthFar:115});
+  last=0;s.requestAnimationFrame(xrFrame);
+ }catch(e){
+  const denied=e.name==='NotAllowedError'||e.name==='SecurityError';
+  issue=denied?'VR permission was declined. Allow VR for this page, then try Enter VR again.':
+   'Could not start VR ('+(e.name||'startup error')+'). Try opening the file in Quest Browser over HTTPS.';
+  if(s&&session===s){try{await s.end()}catch{}endVR(s)}
+  else{busy=false;vr.disabled=false;info.textContent=issue;tell(issue)}
+ }
 };
 function xrFrame(now,frame){
  const s=frame.session;if(s!==session)return;
- s.requestAnimationFrame(xrFrame);
- const pose=frame.getViewerPose(space);if(!pose)return;
- const layer=s.renderState.baseLayer,dt=clamp((now-last)*.001,0,.048);last=now;
- lightTick(dt);
- let turn=0,dx=0,dy=0;
- for(const c of s.inputSources){
-  const ax=c.gamepad?.axes;if(!ax||ax.length<2)continue;
-  if(c.handedness==='right')turn=ax[ax.length-2];
-  else{dx=ax[ax.length-2];dy=-ax[ax.length-1]}
- }
- if(Math.abs(turn)>.72&&!snap){xrHead+=Math.sign(turn)*PI/6;snap=1}
- if(Math.abs(turn)<.28)snap=0;
- const h=pose.transform.matrix;
- move(dt,Math.abs(dx)>.15?dx:0,Math.abs(dy)>.15?dy:0,xrHead+Math.atan2(-h[8],h[10]),true);
- const base=C.view([cam.eye[0],0,cam.eye[2]],xrHead,0);
- gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
- let clear=true;
- for(const v of pose.views){
-  const port=layer.getViewport(v),p=v.transform.position;
-  gl.viewport(port.x,port.y,port.width,port.height);
-  const vp=C.multiply(v.projectionMatrix,C.multiply(v.transform.inverse.matrix,base));
-  const eye=[cam.eye[0]+p.x*cos(xrHead)-p.z*sin(xrHead),p.y,cam.eye[2]+p.x*sin(xrHead)+p.z*cos(xrHead)];
-  scene.render(vp,eye,clock,colors,port.height,clear);clear=false
+ try{
+  if(alive&&s.visibilityState!=='hidden')paintXR(now,frame);
+  if(session===s)s.requestAnimationFrame(xrFrame);
+ }catch(e){
+  issue='VR paused because the headset could not render the stage ('+(e.name||'render error')+'). You can retry with Enter VR.';
+  console.error(e);s.end().catch(()=>endVR(s));
  }
 }
+function paintXR(now,frame){
+ const s=frame.session,layer=s.renderState.baseLayer;
+ const pose=frame.getViewerPose(space);
+ if(!pose||!layer){previous=null;last=0;vx=vz=0;return}
+ const dt=last?clamp((now-last)*.001,0,.048):0;last=now;
+ lightTick(dt);
+ const h=pose.transform.matrix,px=h[12],py=h[13],pz=h[14];
+ const localYaw=Math.atan2(-h[8],h[10]);
+ if(anchor){
+   heading=cam.yaw-localYaw;anchor=false;
+   lift=useFloor?0:1.63-py;
+ }
+ if(previous){
+   const x=px-previous[0],z=pz-previous[1];
+   if(hypot(x,z)<.6)C.step(cam.eye,x*cos(heading)-z*sin(heading),x*sin(heading)+z*cos(heading));
+ }
+ previous=[px,pz];
+ let turn=0,dx=0,dy=0,pads=0;
+ if(s.visibilityState!=='visible-blurred')for(const c of s.inputSources){
+  const a=c.gamepad?.axes;if(!a||a.length<2)continue;
+  const j=a.length>=4?2:0;pads++;
+  if(c.handedness==='right')turn=a[j];
+  else{dx=a[j];dy=-a[j+1]}
+ }
+ if(Math.abs(turn)>.72&&!snap){heading+=Math.sign(turn)*PI/6;snap=true;vx=vz=0}
+ if(Math.abs(turn)<.28)snap=false;
+ cam.yaw=heading+localYaw;
+ move(dt,Math.abs(dx)>.15?dx:0,Math.abs(dy)>.15?dy:0,cam.yaw,true);
+ const cs=cos(heading),sn=sin(heading);
+ const origin=[cam.eye[0]-px*cs+pz*sn,lift,cam.eye[2]-px*sn-pz*cs];
+ const base=C.view(origin,heading,0);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
+ gl.enable(gl.SCISSOR_TEST);
+ try{
+  for(const v of pose.views){
+   const port=layer.getViewport(v),p=v.transform.position;
+   if(!port)continue;
+   gl.viewport(port.x,port.y,port.width,port.height);
+   gl.scissor(port.x,port.y,port.width,port.height);
+   const vp=C.multiply(v.projectionMatrix,C.multiply(v.transform.inverse.matrix,base));
+   const eye=[origin[0]+p.x*cs-p.z*sn,lift+p.y,origin[2]+p.x*sn+p.z*cs];
+   scene.render(vp,eye,clock,colors,port.height,true,true);
+  }
+ }finally{gl.disable(gl.SCISSOR_TEST)}
+ if(s.visibilityState!=='visible-blurred'){
+  if(!xrCount)xrFirst=now;xrCount++;xrLast=now;
+  seenEyes=max(seenEyes,pose.views.length);seenPads=max(seenPads,pads);
+ }
+}
+await checkVR();
 })();
 
 </script>
