@@ -222,7 +222,7 @@ dd{margin:0;text-align:right;color:var(--pink)}
 @media(max-height:480px){#stage:has(#joystick:not([hidden])) #cueBar{bottom:62px}}
 
 #visits{width:max-content;max-width:94vw;left:50%;right:auto;transform:translateX(-50%);bottom:calc(var(--bottom) + 72px);border:1px solid #ffffff38;background:#15111cef;box-shadow:0 4px 24px #0c001828;border-radius:24px;padding:6px 7px 6px 18px;gap:7px;font-size:14px;pointer-events:auto}
-#visits span{margin-right:7px}
+#visits span{max-width:390px;margin-right:7px}
 #visits button,#resetVisits{border-radius:24px;background:#ffffff18;border:1px solid #fff2;font-size:14px;padding:9px 14px}
 #visits button:hover,#resetVisits:hover{background:#ffffff31}
 #visits a,#visitSettings a,#visitStatus{color:var(--pink)}
@@ -285,7 +285,7 @@ dd{margin:0;text-align:right;color:var(--pink)}
 </div>
 <div id="joystick" hidden><div></div></div>
 <aside id="visits" class="hud" hidden aria-label="Analytics cookies">
- <span>Allow <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">Google Analytics</a> cookies to count visits?</span>
+ <span>Allow <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">Google Analytics</a> cookies to count visits by device, VR entries and mic use? No audio is sent.</span>
  <button id="declineVisits">Decline</button><button id="allowVisits">Allow</button>
 </aside>
 <div id="loading" role="status"><svg><use href="#iris"/></svg><span>Lighting the stage…</span></div>
@@ -385,7 +385,7 @@ dd{margin:0;text-align:right;color:var(--pink)}
  <div class="actions"><button id="freeze">Pause lights</button><button id="hide">Hide controls</button></div>
  <section id="visitSettings" hidden>
   <p>Google Analytics cookies · <strong id="visitStatus"></strong></p>
-  <p>With your permission, Bloom measures visits and referral sources. Your voice, lyrics and song choices stay out of Analytics. <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">How Google uses data</a></p>
+  <p>With your permission, Bloom measures visits, referral sources, device category, VR entry and mic activation, including mic use in VR. Your audio, lyrics and song choices stay out of Analytics. <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">How Google uses data</a></p>
   <button id="resetVisits">Reset cookie choice</button>
  </section>
 </dialog>
@@ -404,24 +404,50 @@ dd{margin:0;text-align:right;color:var(--pink)}
   const settings = document.getElementById('visitSettings');
   const status = document.getElementById('visitStatus');
   const reset = document.getElementById('resetVisits');
-  let started = false;
+  let started = false, enabled = false;
+  const sent = new Set();
+
+  function deviceGroup() {
+    const ua = navigator.userAgent || '';
+    // Quest Browser can report X11/Linux in desktop mode or Android in mobile mode.
+    if (/\b(?:OculusBrowser|Quest)\b/i.test(ua)) return 'Quest';
+    if (/\b(?:VR|PicoBrowser|Pico|Wolvic|VisionOS)\b/i.test(ua)) return 'Other';
+    if (/Android|Mobile|iPhone|iPad|iPod/i.test(ua) || navigator.userAgentData?.mobile ||
+        (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'Mobile';
+    return /Windows NT|Macintosh|X11|CrOS|Linux x86/i.test(ua) ? 'Desktop' : 'Other';
+  }
+
+  function gtag() { window.dataLayer.push(arguments); }
 
   function start() {
     if (started) return;
     started = true;
     window.dataLayer = window.dataLayer || [];
-    function gtag() { window.dataLayer.push(arguments); }
+    const device = deviceGroup();
+    function once(name) {
+      if (!enabled || sent.has(name)) return;
+      sent.add(name);
+      // A blocked or unavailable tag must never interrupt the mic or XR render loop.
+      try { gtag('event', name, {bloom_device: device}); } catch {}
+    }
+    window.BloomStats = {
+      micEnabled: () => once('mic_enabled'),
+      vrEntered: () => once('vr_entered'),
+      vrWithMic: () => once('vr_with_mic')
+    };
     gtag('consent', 'default', {
       analytics_storage: 'granted', ad_storage: 'denied',
       ad_user_data: 'denied', ad_personalization: 'denied'
     });
     gtag('js', new Date());
     gtag('config', id, {
+      send_page_view: false,
       page_location: site,
       page_referrer: document.referrer ? new URL(document.referrer).origin : '',
       cookie_path: '/bloom/', cookie_prefix: 'bloom',
       allow_google_signals: false, allow_ad_personalization_signals: false
     });
+    once('page_view');
     const tag = document.createElement('script');
     tag.async = true;
     tag.referrerPolicy = 'no-referrer';
@@ -430,7 +456,8 @@ dd{margin:0;text-align:right;color:var(--pink)}
   }
 
   function apply(choice) {
-    const enabled = choice === 'allow';
+    // An earlier "allow" covered visits only. Ask again, preserving prior refusals.
+    enabled = choice === 'usage';
     const decided = enabled || choice === 'decline';
     prompt.hidden = decided;
     settings.hidden = false;
@@ -456,7 +483,7 @@ dd{margin:0;text-align:right;color:var(--pink)}
     apply(choice);
   }
 
-  document.getElementById('allowVisits').onclick = () => choose('allow');
+  document.getElementById('allowVisits').onclick = () => choose('usage');
   document.getElementById('declineVisits').onclick = () => choose('decline');
   prompt.addEventListener('keydown', e => {
     if (e.code === 'Space') e.stopPropagation();
@@ -2140,11 +2167,13 @@ async function toggleMic(){
    if(!await resumed)throw new Error('Audio suspended');
    if(waiting!==task)return;
    if(document.hidden&&!session){micOff();return}
+   task.track=track;
    task.graph=BloomPA.mixGraph(ac,capture);
    voice=task;waiting=null;muted=blocked=false;meter=0;
    choose(1);setMix();voiceDisplay();sampleVoice(performance.now(),cam.eye,cam.pitch);
    micState.textContent='Live monitoring is on. Step away to hear the change.';
    closeMix();tell('Mic live · Step back to fade out');
+   window.BloomStats?.micEnabled();
  }catch(e){
    if(waiting===task||voice===task)micOff(micMessage(e));
  }
@@ -2369,6 +2398,7 @@ const vr=$('vr'),info=$('xrDetails'),entry=$('xrLabel'),report=$('xrReport');
 
 let busy=false,snap=false,heading=0,previous=null,lift=0,useFloor=true;
 let anchor=true,xrCount=0,xrFirst=0,xrLast=0,seenEyes=0,seenPads=0,issue='';
+let xrMicSeen=false;
 let canEnter=false;
 function showState(label,description,ok=false){
  canEnter=ok;
@@ -2416,6 +2446,7 @@ vr.onclick=async()=>{
   s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
   session=s;cancelAnimationFrame(pageFrame);
   xrFirst=xrLast=xrCount=seenEyes=seenPads=0;
+  xrMicSeen=false;
   s.addEventListener('end',()=>endVR(s));
   stop();if(!walking)choose(1);resetTracking();
   if(!gl.getContextAttributes()?.xrCompatible&&gl.makeXRCompatible)await gl.makeXRCompatible();
@@ -2502,6 +2533,7 @@ function paintXR(now,frame){
  const base=C.view(origin,heading,0);
  gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
  gl.enable(gl.SCISSOR_TEST);
+ let drewView=false;
  try{
   for(const v of pose.views){
    const port=layer.getViewport(v),p=v.transform.position;
@@ -2511,10 +2543,16 @@ function paintXR(now,frame){
    const vp=C.multiply(v.projectionMatrix,C.multiply(v.transform.inverse.matrix,base));
    const eye=[origin[0]+p.x*cs-p.z*sn,lift+p.y,origin[2]+p.x*sn+p.z*cs];
    scene.render(vp,eye,clock,colors,port.height,true,true);desk.paint(gl,vp,eye);
+   drewView=true;
   }
  }finally{gl.disable(gl.SCISSOR_TEST)}
- if(s.visibilityState!=='visible-blurred'){
-  if(!xrCount)xrFirst=now;xrCount++;xrLast=now;
+ if(drewView&&s.visibilityState==='visible'){
+  if(!xrCount){xrFirst=now;window.BloomStats?.vrEntered()}
+  if(!xrMicSeen&&voice&&!muted&&!blocked&&voice.track.enabled&&
+     !voice.track.muted&&voice.track.readyState==='live'){
+   xrMicSeen=true;window.BloomStats?.vrWithMic();
+  }
+  xrCount++;xrLast=now;
   seenEyes=max(seenEyes,pose.views.length);seenPads=max(seenPads,pads);
  }
 }

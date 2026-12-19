@@ -17,7 +17,18 @@ Walk through a crescent of flowers, step up to the mic and look out over a full 
 
 Only the [GitHub Pages version](https://jjmata.github.io/bloom/) loads Google Analytics, and only after you allow analytics cookies. You can play without choosing or decline. Open **? → Reset cookie choice** to turn off measurement and choose again. The preference is stored in your browser.
 
-Bloom measures visits and referral sources. It excludes URL parameters, song selections, lyrics and microphone data from the analytics configuration. Keep enhanced measurement off in the web stream to avoid collecting link clicks and form interactions. [How Google uses data](https://policies.google.com/technologies/partner-sites).
+Bloom measures visits, referral sources and feature use. Each event includes a coarse `bloom_device` category inferred from the browser. Quest includes the headset's regular browser window. Desktop includes PC browsers that may drive a headset. Mobile includes tablets. Unrecognized browsers fall under Other.
+
+| GA4 event | When it counts |
+| --- | --- |
+| `page_view` | The hosted page loads with consent or the visitor opts in. |
+| `vr_entered` | The first visible immersive frame renders successfully. |
+| `mic_enabled` | Mic capture and live monitoring start successfully. |
+| `vr_with_mic` | A visible immersive frame renders with a live, enabled, unmuted mic. |
+
+Each event fires at most once per page load. In GA4 Explore, compare **Total users** by **Bloom device** (event-scoped `bloom_device`) and **Event name**. One person on multiple browsers can count more than once. Mic use indicates an enabled microphone, not whether anyone sang.
+
+Bloom sends no audio, mic levels, song selections or lyrics to Analytics. It strips page query parameters and limits referrers to their origin. Keep enhanced measurement off in the web stream to avoid collecting link clicks and form interactions. [How Google uses data](https://policies.google.com/technologies/partner-sites).
 
 Downloads, local previews and forks skip the tag. If you move the public site, update the URL and cookie path in [src/analytics.js](src/analytics.js) and the GA4 web stream.
 
@@ -45,6 +56,7 @@ The root [index.html](index.html) is the playable single-file build. Its scripts
 ```sh
 node scripts/build.mjs
 node scripts/build.mjs --check
+node scripts/test-analytics.mjs
 ```
 
 Commit the source and rebuilt HTML together. To try an older version, select a commit in the [game file history](https://github.com/jjmata/bloom/commits/main/index.html) and download its raw `index.html`.

@@ -213,7 +213,7 @@ dd{margin:0;text-align:right;color:var(--pink)}
 @media(max-height:480px){#stage:has(#joystick:not([hidden])) #cueBar{bottom:62px}}
 
 #visits{width:max-content;max-width:94vw;left:50%;right:auto;transform:translateX(-50%);bottom:calc(var(--bottom) + 72px);border:1px solid #ffffff38;background:#15111cef;box-shadow:0 4px 24px #0c001828;border-radius:24px;padding:6px 7px 6px 18px;gap:7px;font-size:14px;pointer-events:auto}
-#visits span{margin-right:7px}
+#visits span{max-width:390px;margin-right:7px}
 #visits button,#resetVisits{border-radius:24px;background:#ffffff18;border:1px solid #fff2;font-size:14px;padding:9px 14px}
 #visits button:hover,#resetVisits:hover{background:#ffffff31}
 #visits a,#visitSettings a,#visitStatus{color:var(--pink)}

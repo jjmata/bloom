@@ -11,24 +11,50 @@
   const settings = document.getElementById('visitSettings');
   const status = document.getElementById('visitStatus');
   const reset = document.getElementById('resetVisits');
-  let started = false;
+  let started = false, enabled = false;
+  const sent = new Set();
+
+  function deviceGroup() {
+    const ua = navigator.userAgent || '';
+    // Quest Browser can report X11/Linux in desktop mode or Android in mobile mode.
+    if (/\b(?:OculusBrowser|Quest)\b/i.test(ua)) return 'Quest';
+    if (/\b(?:VR|PicoBrowser|Pico|Wolvic|VisionOS)\b/i.test(ua)) return 'Other';
+    if (/Android|Mobile|iPhone|iPad|iPod/i.test(ua) || navigator.userAgentData?.mobile ||
+        (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'Mobile';
+    return /Windows NT|Macintosh|X11|CrOS|Linux x86/i.test(ua) ? 'Desktop' : 'Other';
+  }
+
+  function gtag() { window.dataLayer.push(arguments); }
 
   function start() {
     if (started) return;
     started = true;
     window.dataLayer = window.dataLayer || [];
-    function gtag() { window.dataLayer.push(arguments); }
+    const device = deviceGroup();
+    function once(name) {
+      if (!enabled || sent.has(name)) return;
+      sent.add(name);
+      // A blocked or unavailable tag must never interrupt the mic or XR render loop.
+      try { gtag('event', name, {bloom_device: device}); } catch {}
+    }
+    window.BloomStats = {
+      micEnabled: () => once('mic_enabled'),
+      vrEntered: () => once('vr_entered'),
+      vrWithMic: () => once('vr_with_mic')
+    };
     gtag('consent', 'default', {
       analytics_storage: 'granted', ad_storage: 'denied',
       ad_user_data: 'denied', ad_personalization: 'denied'
     });
     gtag('js', new Date());
     gtag('config', id, {
+      send_page_view: false,
       page_location: site,
       page_referrer: document.referrer ? new URL(document.referrer).origin : '',
       cookie_path: '/bloom/', cookie_prefix: 'bloom',
       allow_google_signals: false, allow_ad_personalization_signals: false
     });
+    once('page_view');
     const tag = document.createElement('script');
     tag.async = true;
     tag.referrerPolicy = 'no-referrer';
@@ -37,7 +63,8 @@
   }
 
   function apply(choice) {
-    const enabled = choice === 'allow';
+    // An earlier "allow" covered visits only. Ask again, preserving prior refusals.
+    enabled = choice === 'usage';
     const decided = enabled || choice === 'decline';
     prompt.hidden = decided;
     settings.hidden = false;
@@ -63,7 +90,7 @@
     apply(choice);
   }
 
-  document.getElementById('allowVisits').onclick = () => choose('allow');
+  document.getElementById('allowVisits').onclick = () => choose('usage');
   document.getElementById('declineVisits').onclick = () => choose('decline');
   prompt.addEventListener('keydown', e => {
     if (e.code === 'Space') e.stopPropagation();

@@ -133,11 +133,13 @@ async function toggleMic(){
    if(!await resumed)throw new Error('Audio suspended');
    if(waiting!==task)return;
    if(document.hidden&&!session){micOff();return}
+   task.track=track;
    task.graph=BloomPA.mixGraph(ac,capture);
    voice=task;waiting=null;muted=blocked=false;meter=0;
    choose(1);setMix();voiceDisplay();sampleVoice(performance.now(),cam.eye,cam.pitch);
    micState.textContent='Live monitoring is on. Step away to hear the change.';
    closeMix();tell('Mic live · Step back to fade out');
+   window.BloomStats?.micEnabled();
  }catch(e){
    if(waiting===task||voice===task)micOff(micMessage(e));
  }
@@ -362,6 +364,7 @@ const vr=$('vr'),info=$('xrDetails'),entry=$('xrLabel'),report=$('xrReport');
 
 let busy=false,snap=false,heading=0,previous=null,lift=0,useFloor=true;
 let anchor=true,xrCount=0,xrFirst=0,xrLast=0,seenEyes=0,seenPads=0,issue='';
+let xrMicSeen=false;
 let canEnter=false;
 function showState(label,description,ok=false){
  canEnter=ok;
@@ -409,6 +412,7 @@ vr.onclick=async()=>{
   s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
   session=s;cancelAnimationFrame(pageFrame);
   xrFirst=xrLast=xrCount=seenEyes=seenPads=0;
+  xrMicSeen=false;
   s.addEventListener('end',()=>endVR(s));
   stop();if(!walking)choose(1);resetTracking();
   if(!gl.getContextAttributes()?.xrCompatible&&gl.makeXRCompatible)await gl.makeXRCompatible();
@@ -495,6 +499,7 @@ function paintXR(now,frame){
  const base=C.view(origin,heading,0);
  gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
  gl.enable(gl.SCISSOR_TEST);
+ let drewView=false;
  try{
   for(const v of pose.views){
    const port=layer.getViewport(v),p=v.transform.position;
@@ -504,10 +509,16 @@ function paintXR(now,frame){
    const vp=C.multiply(v.projectionMatrix,C.multiply(v.transform.inverse.matrix,base));
    const eye=[origin[0]+p.x*cs-p.z*sn,lift+p.y,origin[2]+p.x*sn+p.z*cs];
    scene.render(vp,eye,clock,colors,port.height,true,true);desk.paint(gl,vp,eye);
+   drewView=true;
   }
  }finally{gl.disable(gl.SCISSOR_TEST)}
- if(s.visibilityState!=='visible-blurred'){
-  if(!xrCount)xrFirst=now;xrCount++;xrLast=now;
+ if(drewView&&s.visibilityState==='visible'){
+  if(!xrCount){xrFirst=now;window.BloomStats?.vrEntered()}
+  if(!xrMicSeen&&voice&&!muted&&!blocked&&voice.track.enabled&&
+     !voice.track.muted&&voice.track.readyState==='live'){
+   xrMicSeen=true;window.BloomStats?.vrWithMic();
+  }
+  xrCount++;xrLast=now;
   seenEyes=max(seenEyes,pose.views.length);seenPads=max(seenPads,pads);
  }
 }
