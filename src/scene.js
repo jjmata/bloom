@@ -259,7 +259,16 @@ const flares=[];
 function star(p,size,color,strength=1,twinkle=0){
  flares.push(...p,size,...color,strength,twinkle)
 }
-buildRig({tube,box,light,indicator:(a,b,r)=>tube(a,b,r,0x20212b,24,9)});
+// The ring on the mic stand brightens with the live voice level.
+function indicator(a,b,r){
+ tube(a,b,r,0xffffff,24,9);
+}
+// Prepare all three positions at load time to keep mesh generation out of XR frames.
+const stands=BloomCam.mic.drops.map(drop=>{
+ buildMicStand({tube,indicator},drop);
+ return flush();
+});
+buildRig({tube,box,light});
 const micLight=new Float32Array([.095,.09,.11]);
 function setMic(on,level=0){
  const n=.58+level*1.4;
@@ -585,7 +594,7 @@ function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=tr
  if(clear){gl.clearColor(.018,.012,.034,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
  let u=use(surface);gl.uniform3fv(u.micLight,micLight);gl.uniform1f(u.mode,immersive?1:0);
  gl.uniform1i(u.screen,0);gl.uniform1i(u.foliage,1);gl.uniform1i(u.pit,2);gl.uniform1i(u.meadow,3);
- draw(hard);draw(fixtures);if(eye[1]>19)draw(floorCrowd);else draw(house);draw(garden);
+ draw(hard);draw(stands[BloomCam.mic.level]);draw(fixtures);if(eye[1]>19)draw(floorCrowd);else draw(house);draw(garden);
  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false);
  use(beamShader);draw(paths);
  u=use(glow);gl.uniform1f(u.mode,viewportH*.5*hypot(vp[1],vp[5],vp[9]));
@@ -596,18 +605,18 @@ return {render,moods,setMic};
 };
 
 
-// Confidence monitor. A single opaque draw for the glass, cabinet, yoke and loom.
+// Draw one complete display per eye, either the mounted phone or the floor monitor.
 window.createCueScreen=function(gl){
  'use strict';
  const {cross,norm}=BloomCam;
- const add=(a,b,s=1)=>a.map((x,i)=>x+b[i]*s),sub=(a,b)=>add(a,b,-1);
- const hub=[-.88,.57,-8.48],front=norm(sub([.045,1.63,-9.665],hub));
- const right=norm(cross([0,1,0],front)),up=cross(front,right);
- const at=(x,y,z=0)=>add(add(add(hub,right,x),up,y),front,z);
- const data=[],dark=[.077,.074,.092],alloy=[.26,.25,.28],rim=[.162,.155,.18],caseColor=[.115,.11,.13];
+ const add=(a,b,s=1)=>[a[0]+b[0]*s,a[1]+b[1]*s,a[2]+b[2]*s],sub=(a,b)=>add(a,b,-1);
+ const dark=[.077,.074,.092],alloy=[.26,.25,.28],rim=[.162,.155,.18],caseColor=[.115,.11,.13];
+ let data=null;
  function quad(a,b,c,d,col){
   const normal=norm(cross(sub(b,a),sub(d,a)));
-  const v=(p,x,y)=>data.push(...p,...normal,x,y,...col);
+  const v=(p,x,y)=>{
+   data.push(...p,...normal,x,y,...col);
+  };
   v(a,0,0);v(b,0,1);v(c,1,1);v(c,1,1);v(d,1,0);v(a,0,0);
  }
  function box(space,x,y,z,w,h,d,col){
@@ -625,48 +634,93 @@ window.createCueScreen=function(gl){
    p=u;q=v;
   }
  }
- // Rounded folded-metal bezel, bevel and rubber case.
- function contour(w,h,z){
-  const rr=.012;
-  return Array.from({length:24},(_,k)=>{
-   const angle=(Math.floor(k/6)+(k%6)/5)*Math.PI/2;
-   return at((k<6||k>=18?w-rr:rr-w)+rr*Math.cos(angle),
-     (k<12?h-rr:rr-h)+rr*Math.sin(angle),z);
-  });
+ // Each profile row gives half-width, half-height, depth and corner radius.
+ function housing(at,profile,colors){
+  const rings=profile.map(([w,h,z,rr=.012])=>
+   Array.from({length:24},(_,k)=>{
+    const angle=(Math.floor(k/6)+(k%6)/5)*Math.PI/2;
+    return at((k<6||k>=18?w-rr:rr-w)+rr*Math.cos(angle),
+      (k<12?h-rr:rr-h)+rr*Math.sin(angle),z);
+   }));
+  const back=rings.at(-1),p=at(0,0,profile.at(-1)[2]);
+  for(let i=0;i<24;i++){
+   const k=(i+1)%24;
+   for(let m=0;m<colors.length;m++)quad(rings[m][i],rings[m+1][i],rings[m+1][k],rings[m][k],colors[m]);
+   quad(back[k],back[i],p,p,dark);
+  }
  }
- const rings=[[.574,.2865,.0008],[.58,.2925,.007],[.596,.3085,.007],[.601,.3135,.002],
-   [.601,.3135,-.044],[.593,.3055,-.052]].map(args=>contour(...args));
- for(let i=0;i<24;i++){
-  const k=(i+1)%24;
-  for(let m=0;m<5;m++)quad(rings[m][i],rings[m+1][i],rings[m+1][k],rings[m][k],[rim,dark,alloy,caseColor,rim][m]);
-  const p=at(0,0,-.052);quad(rings[5][k],rings[5][i],p,p,dark);
+ function handset({width,height}){
+  // Clamp to the same shaft as the microphone, just below its LED ring.
+  const z=BloomCam.mic.z,y=1.285,angle=38*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);
+  const at=(u,v,d=0)=>[-u,y+v*c+d*s,z-.096+v*s-d*c];
+  const pivot=at(0,0,-.032),collar=y-.041;
+  const band=(a,b,r,col)=>rod([0,collar+a,z],[0,collar+b,z],r,col,18);
+  band(-.019,.019,.015,alloy);
+  band(-.016,.016,.018,caseColor);
+  rod([0,collar,z-.012],pivot,.009,rim,12);
+  rod([-.019,pivot[1],pivot[2]],[.019,pivot[1],pivot[2]],.012,dark,16);
+  rod([.019,pivot[1],pivot[2]],[.024,pivot[1],pivot[2]],.007,alloy,10);
+  rod(pivot,at(0,0,-.012),.012,caseColor,16);
+
+  // The jaws, side keys and speaker rotate with the handset about the hub.
+  const body=width>height?(u,v,d)=>at(v,-u,d):at;
+  const w=Math.min(width,height)/2,h=Math.max(width,height)/2;
+  const metal=[.47,.45,.48],black=[.028,.026,.035];
+  box(body,0,0,-.017,2*w+.013,.026,.009,dark);
+  for(const side of [-1,1]){
+   box(body,side*(w+.006),0,-.006,.005,.026,.021,rim);
+   box(body,side*(w+.004),0,.002,.005,.026,.004,dark);
+   box(body,side*(w+.0045),.04,-.005,.0015,.018,.003,metal);
+  }
+  housing(body,[[w-.0002,h-.0002,.00015,.008],[w+.003,h+.003,.0003,.011],
+    [w+.0045,h+.0045,-.001,.012],[w+.0045,h+.0045,-.010,.012],
+    [w+.003,h+.003,-.012,.011]],[black,metal,alloy,rim]);
+  box(body,0,h+.0017,.0004,.018,.0011,.0004,dark);
+  // The texture stays upright in both orientations and the rim masks its corners.
+  const a=width/2,b=height/2;
+  quad(at(-a,b),at(-a,-b),at(a,-b),at(a,b),[-1,0,0]);
  }
- quad(at(-.575,.2875),at(-.575,-.2875),at(.575,-.2875),at(.575,.2875),[-1,0,0]);
- box(at,0,-.008,-.072,.744,.335,.052,caseColor);
- for(let k=-9;k<=9;k++)box(at,k*.033,.104,-.099,.01,.05,.004,dark);
- for(const s of [-1,1]){
-  for(const t of [-1,1])rod(at(.587*s,.299*t,.006),at(.587*s,.299*t,.009),.0036,alloy,9);
-  box(at,s*.231,-.038,-.109,.042,.266,.028,rim);
+ function floorMonitor(fit){
+  const hub=fit?[fit.x,fit.y,fit.z]:[-.88,.57,-8.48];
+  const yaw=(fit?.yaw||0)*Math.PI/180,tilt=(fit?.tilt||0)*Math.PI/180;
+  const facing=[Math.sin(yaw),0,-Math.cos(yaw)];
+  const front=fit?add([0,Math.sin(tilt),0],facing,Math.cos(tilt)):norm(sub([.045,1.63,-9.665],hub));
+  const right=norm(cross([0,1,0],fit?facing:front)),up=cross(front,right);
+  const sx=fit?fit.width/1.15:1,sy=fit?fit.height/.575:1;
+  const at=(x,y,z=0)=>add(add(add(hub,right,x*sx),up,y*sy),front,z);
+  housing(at,[[.574,.2865,.0008],[.58,.2925,.007],[.596,.3085,.007],[.601,.3135,.002],
+    [.601,.3135,-.044],[.593,.3055,-.052]],[rim,dark,alloy,caseColor,rim]);
+  quad(at(-.575,.2875),at(-.575,-.2875),at(.575,-.2875),at(.575,.2875),[-1,0,0]);
+  box(at,0,-.008,-.072,.744,.335,.052,caseColor);
+  for(let k=-9;k<=9;k++)box(at,k*.033,.104,-.099,.01,.05,.004,dark);
+  for(const s of [-1,1]){
+   for(const t of [-1,1])rod(at(.587*s,.299*t,.006),at(.587*s,.299*t,.009),.0036,alloy,9);
+   box(at,s*.231,-.038,-.109,.042,.266,.028,rim);
+  }
+  box(at,0,-.065,-.133,.514,.048,.039,caseColor);
+  box(at,.503,-.3,.008,.037,.006,.004,[0,-1,0]);
+  const world=(x,y,z)=>[x,y,z];
+  // Both feet land on the deck even where the panel overhangs the pit.
+  const feet=fit?[-1,1].map(side=>{
+    const [x,,z]=at(.23*side,0);
+    return [x,.041,Math.min(-8.66,z-.14)];
+  }):[[-.606,.041,-8.63],[-1.174,.041,-8.79]];
+  for(const [index,foot] of feet.entries()){
+   const [x,y,z]=foot,knuckle=at(index ? .23 : -.23,-.065,-.15);
+   box(world,x,.015,z,.112,.03,.395,dark);
+   box(world,x,.036,z,.082,.019,.344,rim);
+   rod([x,y,z-.074],knuckle,.025,caseColor,10);
+   rod([x,y,z+.142],knuckle,.013,alloy);
+   rod(add(knuckle,right,-.042),add(knuckle,right,.042),.036,rim,12);
+  }
+  rod(feet[0],feet[1],.014,caseColor);
+  const lead=(x,y,z)=>fit?[feet[0][0]+x+.606,y,feet[0][2]+z+8.63]:[x,y,z];
+  const cable=[at(-.158,-.163,-.098),at(-.158,-.241,-.098),...[[-.665,.114,-8.536],
+   [-.68,.021,-8.64],[-.71,.008,-8.83],[-.78,.008,-8.989],[-.945,.008,-9.096],
+   [-1.44,.008,-9.24],[-2.12,.008,-9.72],[-2.87,.008,-10.12]].map(p=>lead(...p))];
+  cable.slice(1).forEach((b,k)=>rod(cable[k],b,k===0 ? .014 : .007,dark));
+  box(world,...lead(-.779,.014,-8.99),.127,.004,.039,caseColor);
  }
- box(at,0,-.065,-.133,.514,.048,.039,caseColor);
- box(at,.503,-.3,.008,.037,.006,.004,[0,-1,0]);
- const world=(x,y,z)=>[x,y,z];
- // Both feet land on the deck even where the panel overhangs the pit.
- const feet=[[-.606,.041,-8.63],[-1.174,.041,-8.79]];
- for(const [index,foot] of feet.entries()){
-  const [x,y,z]=foot,knuckle=at(index ? .23 : -.23,-.065,-.15);
-  box(world,x,.015,z,.112,.03,.395,dark);
-  box(world,x,.036,z,.082,.019,.344,rim);
-  rod([x,y,z-.074],knuckle,.025,caseColor,10);
-  rod([x,y,z+.142],knuckle,.013,alloy);
-  rod(add(knuckle,right,-.042),add(knuckle,right,.042),.036,rim,12);
- }
- rod(feet[0],feet[1],.014,caseColor);
- const cable=[at(-.158,-.163,-.098),at(-.158,-.241,-.098),[-.665,.114,-8.536],
-  [-.68,.021,-8.64],[-.71,.008,-8.83],[-.78,.008,-8.989],[-.945,.008,-9.096],
-  [-1.44,.008,-9.24],[-2.12,.008,-9.72],[-2.87,.008,-10.12]];
- cable.slice(1).forEach((b,k)=>rod(cable[k],b,k===0 ? .014 : .007,dark));
- box(world,-.779,.014,-8.99,.127,.004,.039,caseColor);
 
  const program=gl.createProgram();
  function shader(type,src){
@@ -682,21 +736,25 @@ window.createCueScreen=function(gl){
  layout(location=2) in vec2 texCoord;
  layout(location=3) in vec3 tint;
  uniform mat4 vp;
+ uniform float standDrop;
  out vec3 N,P,T;
  out vec2 uv;
- void main(){P=position;N=normal;T=tint;uv=texCoord;gl_Position=vp*vec4(position,1.);}`);
+ void main(){P=position;P.y-=standDrop;N=normal;T=tint;uv=texCoord;gl_Position=vp*vec4(P,1.);}`);
  shader(gl.FRAGMENT_SHADER,`
  in vec3 N,P,T;
  in vec2 uv;
  uniform vec3 eye;
  uniform sampler2D panel;
+ uniform vec2 videoFit;
  out vec4 outColor;
  void main(){
   vec3 V=normalize(eye-P),n=normalize(N);
   float edge=1.-clamp(abs(dot(n,V)),0.,1.);
   vec3 col;
   if(T.r<0.){
-   vec3 glass=texture(panel,uv).rgb;
+   vec2 st=(uv-.5)*videoFit+.5;
+   vec3 glass=texture(panel,st).rgb;
+   if(any(greaterThan(abs(st-.5),vec2(.5))))glass=vec3(0.);
    col=glass*(1.-.28*edge*edge)+vec3(.02,.014,.026)*pow(1.-clamp(uv.y,0.,1.),2.);
   }else if(T.g<0.){col=vec3(.38,1.,.74);}
   else{
@@ -709,32 +767,97 @@ window.createCueScreen=function(gl){
  gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
  const vpLoc=gl.getUniformLocation(program,'vp'),eyeLoc=gl.getUniformLocation(program,'eye');
- const texLoc=gl.getUniformLocation(program,'panel'),tex=gl.createTexture(),vao=gl.createVertexArray();
+ const dropLoc=gl.getUniformLocation(program,'standDrop');
+ const texLoc=gl.getUniformLocation(program,'panel'),fitLoc=gl.getUniformLocation(program,'videoFit');
+ const tex=gl.createTexture(),vao=gl.createVertexArray(),buffer=gl.createBuffer();
  gl.bindVertexArray(vao);
- gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
- gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
- const count=data.length/11;
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+ let count=0,pose;
  let off=0,previous=null;
  [3,3,2,3].forEach((n,i)=>{
    gl.enableVertexAttribArray(i);
    gl.vertexAttribPointer(i,n,gl.FLOAT,false,44,off);off+=n*4;
  });
  gl.bindVertexArray(null);
- function render(vp,eye,source){
-   if(!source)return;
-   if(source!==previous){
-    const t=gl.TEXTURE_2D;
-    gl.activeTexture(gl.TEXTURE0+4);gl.bindTexture(t,tex);
-    gl.texImage2D(t,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
-    gl.texParameteri(t,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(t,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    gl.texParameteri(t,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-    gl.texParameteri(t,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    gl.generateMipmap(t);gl.activeTexture(gl.TEXTURE0+3);previous=source;
+ const t=gl.TEXTURE_2D,limit=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+ gl.activeTexture(gl.TEXTURE0+4);gl.bindTexture(t,tex);
+ gl.texParameteri(t,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.texParameteri(t,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+ gl.texParameteri(t,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ const black=new Uint8Array([5,4,8,255]);
+ let stamp=-1,width=0,height=0,kind='',probeUpdate=false,rejected=null;
+ function blank(){
+   gl.texImage2D(t,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,black);
+   gl.texParameteri(t,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+   previous=null;stamp=-1;width=height=0;kind='';
+ }
+ blank();gl.activeTexture(gl.TEXTURE0+3);
+ function upload(source,fit,onUpload){
+   if(source&&source===rejected)return false;
+   rejected=null;
+   let nextKind='',w=0,h=0,nextStamp=-1;
+   if(fit&&source){
+     // VideoFrame and ImageBitmap are immutable. The caller owns their lifetimes.
+     const element='videoWidth' in source,raw='displayWidth' in source;
+     w=element?source.videoWidth:raw?source.displayWidth:source.width;
+     h=element?source.videoHeight:raw?source.displayHeight:source.height;
+     if(source.ended)source=null;
+     else if(!w||!h||(element&&source.readyState<2)){
+       // An XR focus transition can briefly drop readyState. Keep valid pixels
+       // and their aspect ratio until fresh data arrives or sharing stops.
+       if(kind){stamp=-1;return true}
+       source=null;
+     }else{
+       nextKind=element?'video':raw?'frame':'bitmap';
+       if(element)nextStamp=source.getVideoPlaybackQuality?.().totalVideoFrames||source.currentTime;
+       else if(source.getContext)nextStamp=fit.revision;
+     }
    }
+   if(!source&&!previous)return true;
+   if(source===previous&&kind===nextKind&&stamp===nextStamp&&width===w&&height===h)return true;
+   const update=nextKind&&kind===nextKind&&width===w&&height===h;
+   // Probe each video upload path once per format or size. Querying the GPU on
+   // every frame can stall the headset. Some unsupported sources only flag GL errors.
+   const probe=nextKind&&(!update||probeUpdate);
+   gl.activeTexture(gl.TEXTURE0+4);gl.bindTexture(t,tex);
+   try{
+     if(!source){blank();return true}
+     if(w>limit||h>limit)throw Error('Mirror exceeds texture limit');
+     if(probe)gl.getError?.();
+     if(update)gl.texSubImage2D(t,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,source);
+     else{
+       gl.texImage2D(t,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+       gl.texParameteri(t,gl.TEXTURE_MIN_FILTER,nextKind?gl.LINEAR:gl.LINEAR_MIPMAP_LINEAR);
+       if(!nextKind)gl.generateMipmap(t);
+     }
+     if(probe&&gl.getError?.())throw Error('Unsupported mirror source');
+     previous=source;stamp=nextStamp;width=w;height=h;kind=nextKind;probeUpdate=!update;
+   }catch{
+     rejected=source;blank();return false;
+   }finally{gl.activeTexture(gl.TEXTURE0+3)}
+   if(nextKind)onUpload?.(source);
+   return true;
+ }
+ function render(vp,eye,source,fit=null,onUpload){
+   if(!fit&&!source)return;
+   if(pose!==fit){
+     // Both eyes reuse this buffer until the display or its orientation changes.
+     data=[];
+     if(fit?.mount==='mic')handset(fit);
+     else floorMonitor(fit);
+     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+     count=data.length/11;data=null;pose=fit;
+   }
+   const ok=upload(source,fit,onUpload);
+   if(fit&&!source)return ok; // No empty floor cabinet while waiting for a tab.
+   const ratio=kind?(fit.width/fit.height)*(height/width):1;
    gl.useProgram(program);gl.uniformMatrix4fv(vpLoc,false,vp);gl.uniform3fv(eyeLoc,eye);gl.uniform1i(texLoc,4);
+   gl.uniform1f(dropLoc,fit?.mount==='mic'?BloomCam.mic.drop:0);
+   gl.uniform2f(fitLoc,Math.max(1,ratio),Math.max(1,1/ratio));
    gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
    gl.bindVertexArray(vao);gl.drawArrays(gl.TRIANGLES,0,count);gl.bindVertexArray(null);
+   return ok;
  }
  return {render};
 };
