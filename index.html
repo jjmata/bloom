@@ -328,11 +328,11 @@ dd{margin:0;text-align:right;color:var(--pink)}
   <button id="deskClose" class="disc" aria-label="Close mixing desk">×</button>
  </header>
  <div id="deskModes" role="group" aria-label="Desk view">
-  <button id="showMusic" aria-pressed="true" aria-controls="listenView">Listen</button>
-  <button id="showCues" aria-pressed="false" aria-controls="lyricView">Stage monitor</button>
   <button id="showPhone" hidden aria-pressed="false" aria-controls="phoneView">Phone</button>
+  <button id="showMusic" aria-pressed="false" aria-controls="listenView">Listen</button>
+  <button id="showCues" aria-pressed="false" aria-controls="lyricView">Stage monitor</button>
  </div>
- <section id="listenView">
+ <section id="listenView" hidden>
   <div class="deskStrip">
    <h3>Find a song</h3>
    <p>Open your library and copy a song, album or playlist link from Share.</p>
@@ -2481,8 +2481,9 @@ window.createCueScreen=function(gl){
  function makeDesk({$,quiet,go,showMix,freeze,redraw}){
   const desk=$('desk'),text=$('cueText'),host=$('playerHost'),link=$('songLink'),on=$('screenOn');
   const monitor=G.BloomMonitor;
-  const modes={listenView:'showMusic',lyricView:'showCues',phoneView:'showPhone'};
-  let lines=demo.slice(),i=0,card=null,mode='listenView',here=false,renderer=null,frame=null;
+  const modes={phoneView:'showPhone',listenView:'showMusic',lyricView:'showCues'};
+  let mode=$('showPhone').hidden?'listenView':'phoneView';
+  let lines=demo.slice(),i=0,card=null,here=false,renderer=null,frame=null;
   function cuesEnabled(){return !monitor?.active&&on.checked&&lines.length>0}
   function updateBar(){
    $('cueBar').hidden=!here||!cuesEnabled();
