@@ -3,13 +3,14 @@ import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { Script, createContext } from 'node:vm'
 
-const scripts = ['camera.js', 'ambience.js', 'walk.js'].map(filename =>
+const scripts = ['camera.js', 'ambience.js', 'rhythm.js', 'jump.js', 'walk.js'].map(filename =>
   new Script(readFileSync(new URL('../src/' + filename, import.meta.url), 'utf8'), {filename}))
 const target = fields => Object.assign(new EventTarget(), fields)
 const emit = (to, type, fields) => to.dispatchEvent(Object.assign(new Event(type), fields))
 
 async function enterVR({arm = true, muted, monitor, denyXR, micError, desktop} = {}) {
   let now = 0, nextFrame, requests = 0, monitoring = false
+  const rhythm = [], hops = []
   const stats = {vrEntered: 0, micEnabled: 0, vrWithMic: 0}
   const contexts = new Set()
   let lamp = 0, lastView
@@ -74,7 +75,9 @@ async function enterVR({arm = true, muted, monitor, denyXR, micError, desktop} =
     createBloom: () => ({
       moods: [Array(3).fill([0, 0, 0])],
       render(vp, eye) { lastView = {vp, eye} },
-      setMic(value) { lamp = value }
+      setMic(value) { lamp = value },
+      jumpCrowd: {reset() {}, cue(time, x, z) { hops.push({time, x, z}) }},
+      setRhythm(beat, strength) { rhythm.push({beat, strength}) }
     }),
     BloomStats: {
       micEnabled() { stats.micEnabled++ },
@@ -98,7 +101,8 @@ async function enterVR({arm = true, muted, monitor, denyXR, micError, desktop} =
   const matrix = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,1.63,0,1]
   const transform = {matrix, position: {x: 0, y: 1.63, z: 0}, inverse: {matrix}}
   const pose = {transform, views: [{transform, projectionMatrix: matrix}]}
-  function draw(tracked = true, pitch = 0, height = 1.63) {
+  function draw(tracked = true, pitch = 0, height = 1.63, emulated = false) {
+    pose.emulatedPosition = emulated
     matrix[13] = transform.position.y = height
     matrix[9] = -Math.sin(pitch)
     matrix[6] = -matrix[9]
@@ -132,8 +136,44 @@ async function enterVR({arm = true, muted, monitor, denyXR, micError, desktop} =
     assert.equal(stats.micEnabled, 0)
     assert.equal(stats.vrWithMic, 0)
   }
-  return {draw, visible, check, stopped, off, session, track, page, stats, contexts, graph,
+  return {draw, visible, rhythm, hops, check, stopped, off, session, track, page, ui, stats, contexts, graph,
     view: () => lastView, requests: () => requests}
+}
+
+// A muted performer can lead the same crowd with both pitch and height.
+// Keep nodding through each hop, including while the switcher has input focus.
+{
+  const {draw, visible, session, rhythm, hops, check, ui} = await enterVR({muted: true})
+  let frame = 0
+  function nod(rise = 0, emulated = false) {
+    const pitch = -.06 * Math.cos(frame++ * .016 * Math.PI * 4) // 120 BPM
+    draw(true, pitch, 1.63 + rise, emulated)
+  }
+  for (let i = 0; i < 250; i++) nod()
+  assert.equal(rhythm.at(-1).strength, 1)
+  assert.equal(hops.length, 0, 'nodding alone never triggers a hop')
+  function hop(emulated = false) {
+    const beat = rhythm.at(-1).beat
+    for (let i = 0; i < 90; i++) {
+      const t = i * .016 - .8
+      nod(Math.max(0, 4.905 * t * (.32-t)), emulated)
+      assert.equal(rhythm.at(-1).strength, 1, 'a hop never interrupts steady nods')
+    }
+    assert(Math.abs(rhythm.at(-1).beat - beat - 90 * .016 * 2) < .1, 'the beat keeps advancing at 120 BPM')
+    check(false)
+  }
+  hop(true)
+  assert.equal(hops.length, 0, 'ignore emulated headset height')
+  hop()
+  assert.equal(hops.length, 1)
+  visible('visible-blurred')
+  hop()
+  assert.equal(hops.length, 2)
+  for (let i = 0; i < 180; i++) draw(false)
+  assert.equal(rhythm.at(-1).strength, 0, 'the crowd settles after tracking loss')
+  emit(session, 'end')
+  assert.match(ui.xrReport.textContent, /Last nod tempo (119|120|121) BPM/)
+  assert.match(ui.xrReport.textContent, /Jumps detected 2/)
 }
 
 const right = {handedness: 'right'}

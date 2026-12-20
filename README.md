@@ -25,6 +25,16 @@ Bloom receives video only. Play music through your phone or speakers. Some music
 
 Phone pairing requires a hosted stage and internet access. PeerJS Cloud helps the browsers connect, and Google STUN helps them find a direct WebRTC route. Networks that isolate devices can block pairing. Bloom uses no TURN relay. It does not record the screen or send pairing codes or video to Analytics.
 
+## Lead the crowd
+
+Nod steadily three or four times. The pit bounces to your tempo and the stands sway, including the center section behind the front rows. Stop nodding and the crowd keeps time for two beats, then settles over three more.
+
+When Bloom detects a hop, some fans jump while others keep swaying. Nearby sections tend to respond first. A few people jump twice. Repeated jumps draw fewer responses until the crowd recovers. Only try a hop if you have clear space.
+
+Both reactions run together, even with the mic off. Bloom uses headset pitch and height locally. After leaving VR, open **?** to see the last detected tempo and jump count. Similar head movements can register as hops.
+
+On desktop choose **On stage** or **Runway**, drag up and down to set the beat and press **J** to cue a jump. If the lights are paused, resume them to enable crowd movement.
+
 ## Traffic measurement
 
 Only the [GitHub Pages version](https://jjmata.github.io/bloom/) loads Google Analytics, and only after you allow analytics cookies. You can play without choosing or decline. Open **? → Reset cookie choice** to turn off measurement and choose again. The preference is stored in your browser.
@@ -78,6 +88,8 @@ node scripts/test-mirror.mjs
 node scripts/test-phone-link.mjs
 node scripts/test-phone-sender.mjs
 node scripts/test-screen.mjs
+node scripts/test-rhythm.mjs
+node scripts/test-jump.mjs
 ```
 
 Only hosted phone pairing needs the [phone/](phone/) directory. The stage loads [PeerJS 1.5.5](phone/peerjs-1.5.5.min.js) from the peerjs npm package on demand. See its [MIT license](phone/peerjs-LICENSE.txt).

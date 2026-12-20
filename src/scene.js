@@ -3,6 +3,9 @@ window.createBloom=function(gl,images){
 'use strict';
 const {PI,sin,cos,min,max,abs,hypot,atan2}=Math, TAU=2*PI,arc=TAU/3;
 const {norm,cross}=BloomCam;
+const jumpCrowd=window.createBloomJumpCrowd();
+const rhythm=new Float32Array(2);
+function setRhythm(beat,strength){rhythm[0]=beat;rhythm[1]=strength}
 let seed=765435;
 function random(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
 const rnd=(a,b)=>a+(b-a)*random();
@@ -27,7 +30,7 @@ function program(vs,fs){
   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));gl.attachShader(p,s);
  }
  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
- const u={};for(const k of ['micLight','vp','eye','clock','pink','blue','gold','beams[0]','lamp[0]','screen','foliage','pit','meadow','mode'])u[k]=gl.getUniformLocation(p,k);
+ const u={};for(const k of ['jumps[0]','rhythm','micLight','vp','eye','clock','pink','blue','gold','beams[0]','lamp[0]','screen','foliage','pit','meadow','mode'])u[k]=gl.getUniformLocation(p,k);
  return {p,u};
 }
 function mesh(data,format,dynamic=false){
@@ -72,7 +75,29 @@ vec3 pool(vec2 p){
 }
 vec3 exposure(vec3 c){return c/(.88+.33*c);}
 `;
-const surfaceVS=shared+`
+// The audience and phone lights share the same beat and section offsets.
+// Only the upper body sways or crouches. A jump lifts the entire group.
+const crowdMotion=`
+uniform vec2 rhythm;
+uniform vec4 jumps[24];
+vec3 followCrowd(vec2 center,float member,float upper){
+ float radius=length(center);
+ float angle=atan(center.x,-center.y)+3.141593;
+ int wedge=clamp(int(angle*(6./3.141593)),0,11);
+ int section=wedge+(radius<14.?0:12);
+ float lift=jumps[section][clamp(int(4.*member),0,3)];
+ vec3 motion=vec3(0.,lift<0.?lift*upper:lift,0.);
+ if(rhythm.y<=0.)return motion;
+ float stands=smoothstep(9.,21.,radius);
+ float phase=3.141593*(rhythm.x-.05-.11*stands-.13*(member-.5));
+ float amount=rhythm.y*smoothstep(.04,.52,member);
+ float dip=-cos(2.*phase)*mix(.115,.035,stands);
+ float lean=sin(phase)*mix(.055,.235,stands);
+ vec2 side=mix(vec2(1.,0.),vec2(center.y,-center.x)/max(1.,radius),stands);
+ return motion+upper*amount*vec3(side.x*lean,dip,side.y*lean);
+}
+`;
+const surfaceVS=shared+crowdMotion+`
 layout(location=0) in vec3 pos;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec2 attr;
@@ -93,6 +118,9 @@ void main(){
  if(type==6){
    if(eye.y>19.){gl_Position=vec4(0.,0.,2.,1.);return;}
    w.y+=.043*cos(pos.x*3.+pos.z*1.5+clock*2.15);
+   // The crowd texture is unlit. Its normal slot holds the group's centre
+   // and variation seed, so both ends lean together with feet planted.
+   w+=followCrowd(normal.xy,normal.z,(1.-attr.y)/.861);
  }
  if(eye.y>19.&&type==0&&w.y>8.){gl_Position=vec4(0.,0.,2.,1.);return;}
  gl_Position=vp*vec4(w,1.);
@@ -362,7 +390,7 @@ function fans(x,z,angle,width,h,base,lightness=1){
  const dx=cos(angle)*width*.5,dz=-sin(angle)*width*.5;
  const seg=width/(4.2*h);
  const u=rnd(0,1),u2=u+(random()>.5?seg:-seg);
- quad([x-dx,base+h,z-dz],[x+dx,base+h,z+dz],[x+dx,base,z+dz],[x-dx,base,z-dz],[lightness,lightness,lightness],6,[u,.139,u2,1]);
+ quad([x-dx,base+h,z-dz],[x+dx,base+h,z+dz],[x+dx,base,z+dz],[x-dx,base,z-dz],[lightness,lightness,lightness],6,[u,.139,u2,1],[x,z,u]);
 }
 // Curved packed sections read in depth from the balcony and from either wing.
 for(let j=0;j<14;j++){
@@ -382,18 +410,24 @@ for(let i=0;i<1440;i++){
  if(z<4&&hypot(x,z)>7.55)continue;
  const t=random();star([x,rnd(-.35,.39),z],rnd(.094,.185),[.93,.91,1],t*.91+.26,random()+.01)
 }
+function tier(row,r,a){
+ const [x,,z]=point(r+rnd(-.42,.42),a);
+ const base=-2.03+max(0,row-7)*.21;
+ fans(x,z,-a,rnd(4.9,6.35),rnd(2,2.39),base,rnd(.39,.87));
+ for(let j=0;j<5;j++){
+   const b=a+rnd(-.085,.085),p=point(r+rnd(-.61,.62),b,base+rnd(1.47,2.38));
+   star(p,rnd(.06,.24),random()<.23?[1,.66,.51]:[.84,.88,1],rnd(.36,1.33),random()+.01)
+ }
+}
+// Fill the gap opposite the mic last to preserve the existing random
+// placements, lighting and motion of the pit and both wings.
+const centerRows=[];
 for(let row=0;row<18;row++){
  const r=15.36+1.56*row, count=Math.floor(TAU*r/4.28);
  for(let i=0;i<count;i++){
    const a=(i+.5*random())*TAU/count;
-   if(abs(a-PI)<.67)continue;
-   const [x,,z]=point(r+rnd(-.42,.42),a);
-   const base=-2.03+max(0,row-7)*.21;
-   fans(x,z,-a,rnd(4.9,6.35),rnd(2,2.39),base,rnd(.39,.87));
-   for(let j=0;j<5;j++){
-     const b=a+rnd(-.085,.085),p=point(r+rnd(-.61,.62),b,base+rnd(1.47,2.38));
-     star(p,rnd(.06,.24),random()<.23?[1,.66,.51]:[.84,.88,1],rnd(.36,1.33),random()+.01)
-   }
+   if(abs(a-PI)<.67)centerRows.push([row,r,a]);
+   else tier(row,r,a);
  }
 }
 for(let z=4.5;z<16.5;z+=.64)for(let x=-13;x<=13;x+=3.15){
@@ -423,6 +457,7 @@ for(let i=0;i<130;i++){
 for(let i=0;i<3;i++)for(let j=-15;j<=24;j++){
     for(let s of [-1,1])fans(s*(16.2+i*1.5),j*.84,rnd(-.39,.39),2.7,rnd(2.,2.26),-2.14,.52)
  }
+for(const group of centerRows)tier(...group);
 const house=flush();
 for(let x=-42;x<42;x+=3)for(let z=-42;z<42;z+=3){
  quad([x,-.94,z],[x+3,-.94,z],[x+3,-.94,z+3],[x,-.94,z+3],white,8);
@@ -459,7 +494,7 @@ for(let i=0;i<18;i++){
  }
 }
 const fixtures=flush();
-const glow=program(shared+`
+const glow=program(shared+crowdMotion+`
 layout(location=0) in vec3 P;
 layout(location=1) in float size;
 layout(location=2) in vec3 color;
@@ -472,6 +507,7 @@ void main(){
  float energy=power;
  if(seed>0.){
    energy*=.6+.4*sin(seed*1119.+clock*1.45+sin(seed*87.+clock*.92));
+   p+=followCrowd(P.xz,seed,1.);
    p.x+=.064*sin(seed*191.+clock*1.6);p.y+=.08*cos(clock*1.72+seed*274.);
  }
  vec4 clip=vp*vec4(p,1.);
@@ -575,17 +611,20 @@ function lightPlot(time,palette){
  for(const sign of [-1,1])haze([sign*16,10.25,28.35],[sign*(3+sin(time*.325)*7),.04,-11.1],cue(sign+1),.23,2.1,.064);
  prepare(paths,mist,13);prepare(lights,lamps,9);
 }
-let lastT,prev='';let colors;
+let lastT,prev='';let colors,jumpOffsets;
 function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=true,immersive=false){
  const key=String(preset);
  if(lastT!==time||prev!==key){
   colors=typeof preset==='number'?moods[preset]:preset;
   lightPlot(time,colors);lastT=time;prev=key;
+  jumpOffsets=jumpCrowd.sample(time);
  }
  function use(obj){
   gl.useProgram(obj.p);const u=obj.u;
   gl.uniform3fv(u.pink,colors[0]);gl.uniform3fv(u.blue,colors[1]);gl.uniform3fv(u.gold,colors[2]);
   gl.uniformMatrix4fv(u.vp,false,vp);gl.uniform3fv(u.eye,eye);gl.uniform1f(u.clock,time);
+  if(u['jumps[0]']!==null)gl.uniform4fv(u['jumps[0]'],jumpOffsets);
+  if(u.rhythm!==null)gl.uniform2fv(u.rhythm,rhythm);
   if(u['lamp[0]']!==null)gl.uniform4fv(u['lamp[0]'],spotData);
   if(u['beams[0]']!==null)gl.uniform4fv(u['beams[0]'],floorData);
   return u
@@ -601,7 +640,7 @@ function render(vp,eye,time=0,preset=0,viewportH=gl.drawingBufferHeight,clear=tr
  draw(glitter,gl.POINTS);draw(lights,gl.POINTS);
  gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null)
 }
-return {render,moods,setMic};
+return {render,moods,setMic,setRhythm,jumpCrowd};
 };
 
 

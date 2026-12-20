@@ -157,6 +157,18 @@ document.addEventListener('visibilitychange',()=>{
 setMix();voiceDisplay();
 
 const monitor=window.BloomMonitor;
+const nods=window.createBloomRhythm(),jumps=window.createBloomJump();
+let lastNodBpm=0,jumpCount=0;
+function resetCrowd(){
+ nods.reset();scene.setRhythm(0,0);
+ jumps.reset();scene.jumpCrowd.reset();
+}
+function followNods(now,pitch){
+ if(!playing)return;
+ const {beat,strength,bpm}=nods.update(now*.001,pitch);
+ scene.setRhythm(beat,strength);
+ if(session&&bpm)lastNodBpm=bpm;
+}
 if(monitor)monitor.invalidate=()=>{dirty=true};
 const desk=BloomDesk.makeDesk({
  $,freeze:stop,redraw:()=>{dirty=true},go:()=>choose(1),showMix:openMix,
@@ -164,7 +176,7 @@ const desk=BloomDesk.makeDesk({
 });
 let cueHeld=false;
 function choose(n){
- stop();view=n;cam=C.startCamera(n,aspect);walking=n===1||n===2;
+ resetCrowd();stop();view=n;cam=C.startCamera(n,aspect);walking=n===1||n===2;
  desk.atMic(n===1);
  if(n===1&&monitor?.active&&monitor.fit?.mount==='mic')cam=C.look(cam.eye,[0,1.39-C.mic.drop,C.mic.z],cam.fov);
  if(!monitor?.active&&!desk.enabled&&n===1)cam=voice?C.look([.045,1.63,-9.665],[-.66,.32,2.6],74):C.look([.095,1.63,-10.11],[-1.48,.04,2],74);
@@ -239,6 +251,7 @@ function update(now){
  if(walking)move(dt,held('KeyD')-held('KeyA')+stickX,held('KeyW')-held('KeyS')-stickY);
  if(voice)sampleVoice(now,cam.eye,cam.pitch);
  lightTick(dt);
+ if(walking)followNods(now,cam.pitch);
  if(!dirty&&!playing&&!monitor?.live)return;
  const vp=C.multiply(C.projection(cam.fov,aspect),C.view(cam.eye,cam.yaw,cam.pitch));
  gl.viewport(0,0,canvas.width,canvas.height);
@@ -307,7 +320,7 @@ function toggleHUD(){
  else status.hidden=true;
 }
 function pause(){
- playing=!playing;dirty=true;
+ playing=!playing;dirty=true;resetCrowd();
  $('freeze').textContent=playing?'Pause lights':'Resume lights';
  if(!box.open)tell(playing?'Lights moving':'Lights paused');
 }
@@ -348,6 +361,7 @@ window.addEventListener('keydown',e=>{
  }
  keys.add(k);
  if(k==='Space')pause();
+ if(k==='KeyJ'&&playing&&walking)scene.jumpCrowd.cue(clock,cam.eye[0],cam.eye[2]);
  if(k==='KeyG'){C.mic.cycleHeight();dirty=true}
  if(k==='KeyM')toggleAudio();if(k==='KeyH'||k==='Escape'&&clean)toggleHUD();
  if(k==='KeyF')full();if(k==='KeyL')cue((look+1)%4);
@@ -379,7 +393,10 @@ function visibilityXR(s){
  xrVisibility=s.visibilityState;
  monitor?.xrState?.(xrVisibility);
  grips=new WeakMap();
- if(xrVisibility==='hidden'&&(voice||waiting))micOff('Mic off while the headset is inactive.');
+ if(xrVisibility==='hidden'){
+  resetCrowd();
+  if(voice||waiting)micOff('Mic off while the headset is inactive.');
+ }
  else if(xrVisibility!=='visible')gateMic(true);
  // Reopen the audio gate only after a visible frame with valid tracking.
  last=0;previous=null;vx=vz=0;snap=false;
@@ -434,7 +451,7 @@ async function checkVR(){
   showState('Enter VR','Immersive VR is available. Select Enter VR to start at the microphone, or choose Runway first.',true);
  }catch(e){flat('The browser blocked the VR check. Check site permissions or try HTTPS.')}
 }
-function resetTracking(){cueHeld=false;previous=null;last=0;vx=vz=0;snap=false;anchor=true}
+function resetTracking(){resetCrowd();cueHeld=false;previous=null;last=0;vx=vz=0;snap=false;anchor=true}
 function endVR(s){
  if(session!==s)return;
  if(voice||waiting)micOff('Mic off after leaving VR.');
@@ -445,6 +462,8 @@ function endVR(s){
  if(xrCount){
   const fps=xrCount>1&&xrLast>xrFirst?' · '+Math.round((xrCount-1)*1000/(xrLast-xrFirst))+' frames/s':'';
   report.textContent='Last session · '+(seenEyes===2?'stereo':seenEyes+' view')+fps+' · '+seenPads+' controller'+(seenPads===1?'':'s')+' · '+(useFloor?'floor tracked':'estimated height');
+  report.textContent+=lastNodBpm?' · Last nod tempo '+lastNodBpm+' BPM':' · No steady nods detected';
+  report.textContent+=' · Jumps detected '+jumpCount;
   report.hidden=false;
  }
  if(issue){info.textContent=issue;tell(issue)}
@@ -461,7 +480,7 @@ vr.onclick=async()=>{
   s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
   session=s;cancelAnimationFrame(pageFrame);
   xrFirst=xrLast=xrCount=seenEyes=seenPads=0;
-  xrMicSeen=false;
+  xrMicSeen=false;lastNodBpm=jumpCount=0;
   s.addEventListener('end',()=>endVR(s));
   s.addEventListener('visibilitychange',()=>visibilityXR(s));
   visibilityXR(s);
@@ -510,11 +529,19 @@ function xrFrame(now,frame){
 function paintXR(now,frame){
  const s=frame.session,layer=s.renderState.baseLayer;
  const pose=frame.getViewerPose(space);
- if(!pose||!layer){gateMic(true);previous=null;last=0;vx=vz=0;return}
+ if(!pose||!layer){
+  followNods(now,null);jumps.reset();
+  gateMic(true);previous=null;last=0;vx=vz=0;return;
+ }
  const visible=s.visibilityState==='visible';
  const dt=last?clamp((now-last)*.001,0,.048):0;last=now;
  lightTick(dt);
  const h=pose.transform.matrix,px=h[12],py=h[13],pz=h[14];
+ // Read pitch and physical height once per stereo frame, independently of mic state.
+ followNods(now,Math.asin(clamp(-h[9],-1,1)));
+ if(playing&&jumps.update(now*.001,pose.emulatedPosition?null:py)){
+  jumpCount++;scene.jumpCrowd.cue(clock,cam.eye[0],cam.eye[2]);
+ }
  const localYaw=Math.atan2(-h[8],h[10]);
  if(anchor){
    heading=cam.yaw-localYaw;anchor=false;
