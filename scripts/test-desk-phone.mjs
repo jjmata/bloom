@@ -11,6 +11,7 @@ const scripts = ['mirror.js','monitor.js','phone.js','desk.js'].map(filename => 
 
 function stage(url = 'https://jjmata.github.io/bloom/', secure = true) {
   const ui = {}, links = [], imports = [], draws = []
+  let now = 0, rejectUpload = false
   function element() {
     return Object.assign(new EventTarget(), {
       classList: {toggle() {}}, setAttribute(name, value) { this[name] = value },
@@ -28,7 +29,7 @@ function stage(url = 'https://jjmata.github.io/bloom/', secure = true) {
   $('showPhone').hidden = true
   const page = Object.assign(new EventTarget(), {
     URL, location: new URL(url), isSecureContext: secure, navigator: {},
-    performance, clearTimeout, setTimeout, RTCPeerConnection: class {},
+    performance: {now: () => now}, clearTimeout, setTimeout, RTCPeerConnection: class {},
     document: {getElementById: $, createElement: element, querySelectorAll: () => []},
     async loadModule(path) { imports.push(path) },
     BloomPhoneLink(callbacks) {
@@ -36,20 +37,28 @@ function stage(url = 'https://jjmata.github.io/bloom/', secure = true) {
       links.push(link)
       return link
     },
-    createCueScreen: () => ({render(vp, eye, source, fit) { draws.push({source, fit}) }})
+    createCueScreen: () => ({
+      render(vp, eye, source, fit, onUpload) {
+        draws.push({source, fit})
+        if (rejectUpload) return false
+        if (fit && source?.readyState >= 2) onUpload?.(source)
+        return true
+      }
+    })
   })
   page.window = page
   const context = createContext(page)
   for (const script of scripts) script.runInContext(context)
   const desk = page.BloomDesk.makeDesk({$, freeze() {}, redraw() {}, go(perform) { ui.perform = perform; desk.atMic(true) }})
   desk.atMic(true)
-  function draw() {
+  function draw({failUpload = false} = {}) {
+    rejectUpload = failUpload
     const count = draws.length
     desk.paint({createShader() {}}, [], [])
     assert.equal(draws.length, count + 1, 'exactly one display per view')
     return draws.at(-1)
   }
-  return {ui, page, monitor: page.BloomMonitor, desk, links, imports, draw}
+  return {ui, page, monitor: page.BloomMonitor, desk, links, imports, draw, advance(ms) { now += ms }}
 }
 
 function stream(extra = []) {
@@ -83,7 +92,7 @@ for (const path of ['bloom/', 'bloom-dev/', 'bloom-dev/index.html?test=phone']) 
   desk.open()
   assert(!ui.listenView.hidden && ui.phoneView.hidden, 'reopening respects the last manual selection')
 }
-const {ui, page, monitor, desk, links, imports, draw} = stage()
+const {ui, page, monitor, desk, links, imports, draw, advance} = stage()
 desk.open()
 ui.showCues.onclick()
 ui.cueText.value = 'First line\nSecond line'
@@ -136,6 +145,16 @@ video.onresize()
 const portrait = draw()
 assert(portrait.source === video && portrait.fit.mount === 'mic' && portrait.fit.width < portrait.fit.height)
 monitor.xrState('visible')
+// A single rejected upload at the switch to XR must not close a healthy link.
+video.currentTime = 1
+monitor.tick()
+assert.equal(draw({failUpload:true}).source, video)
+assert(monitor.live && !live.closed && first.track.readyState === 'live')
+advance(1000)
+video.currentTime++
+monitor.tick()
+assert.equal(draw().source, video, 'reuse the same video after the retry')
+assert(video.srcObject === first && links.at(-1) === live && !live.closed)
 Object.assign(video, {videoWidth:2532, videoHeight:1170})
 monitor.tick()
 const landscape = draw()
@@ -173,4 +192,4 @@ links.at(-1).onVideo(stream())
 assert.equal(draw().fit.mount, 'mic', 'phone display is independent of the floor screen preference')
 monitor.stop()
 assert(!desk.enabled && !ui.screenOn.checked && ui.cueBar.hidden)
-console.log('Passed hosted Phone tab, pairing, cancellation, rotation, cue preservation and disconnect checks')
+console.log('Passed hosted Phone tab, pairing, XR upload recovery, cancellation, rotation, cue preservation and disconnect checks')
