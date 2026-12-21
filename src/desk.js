@@ -111,7 +111,7 @@
    host.hidden=true;$('playerEmpty').hidden=false;$('launchSong').hidden=true;
    $('playerTitle').textContent='Player';
    $('linkMessage').textContent='Listening turns off the mic and audience. The player closes when you leave Listen.';
-   $('playNote').textContent='For the performance, start your song in the music app, then return to Bloom and enable your mic.';
+   $('playNote').textContent='Play the song in your music app, then enter VR or select Go to mic. The mic starts automatically.';
   }
   function load(){
    const item=parseLink(link.value);
@@ -173,7 +173,7 @@
   $('loadPlayer').onclick=load;
   link.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();load()}});
   for(const [id,button] of Object.entries(modes))$(button).onclick=()=>switchMode(id);
-  $('toMic').onclick=()=>{close();go()};
+  $('toMic').onclick=()=>{close();go(true)};
   $('deskMic').onclick=()=>{close();showMix()};
   $('cuePrev').onclick=$('previewPrev').onclick=()=>step(-1);
   $('cueNext').onclick=$('previewNext').onclick=()=>step(1);

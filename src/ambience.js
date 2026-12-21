@@ -201,8 +201,11 @@
  const rig=BloomCam.mic;
  // Split the first reflections, then diffuse the decay into the upper stands.
  // Keeping delay taps in the impulse response avoids a recirculating delay line.
- function arena(ac){
-   const rate=ac.sampleRate, b=ac.createBuffer(2,Math.ceil(1.55*rate),rate);
+ function arena(ac,firstMs=22){
+   // Scale the whole room, including the strong return at 117 ms. Moving
+   // just the first tap would leave that second syllable in the mix.
+   const rate=ac.sampleRate*firstMs/22;
+   const b=ac.createBuffer(2,Math.ceil(1.55*rate),ac.sampleRate);
    let state=5932;
    const noise=()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/2147483648-1};
    const arrivals=[
@@ -258,12 +261,12 @@
    compressor.threshold.value=-25;compressor.knee.value=13;compressor.ratio.value=3.5;
    compressor.attack.value=.004;compressor.release.value=.145;
    const distance=gain(0),send=gain(0),sum=gain(1),master=gain(0);
-   const room=ac.createConvolver();room.normalize=false;room.buffer=arena(ac);
    // Dynamics ahead of the distance fader keep the compressor from undoing a step back.
    input.connect(mono).connect(eq('highpass',78,0,-2.5)).connect(eq('peaking',285,-2.2,1.05))
      .connect(eq('peaking',3050,2.65,.8)).connect(compressor).connect(lo).connect(hi).connect(distance);
    distance.connect(sum);
-   distance.connect(eq('highpass',175,0,-3)).connect(eq('lowpass',5300,0,-3)).connect(room).connect(send).connect(sum);
+   const roomInput=distance.connect(eq('highpass',175,0,-3)).connect(eq('lowpass',5300,0,-3));
+   send.connect(sum);
    // Bounded, near-linear soft knee for unexpected peaks. No delay on the direct path.
    const ceiling=ac.createWaveShaper(),curve=new Float32Array(4097);
    for(let i=0;i<curve.length;i++){
@@ -279,14 +282,32 @@
      if(Math.abs((last.get(p)??-1000)-n)<.0002)return;
      p.setTargetAtTime(n,ac.currentTime,tau);last.set(p,n);
    }
+   // Fade only the reflections while dragging. Build one impulse response
+   // once the slider settles, leaving the direct voice and mic untouched.
+   let room=null,roomMs=0,swap;
+   function setRoom(ms,depth){
+     clearTimeout(swap);
+     if(ms===roomMs){aim(send.gain,ms?depth:0);return}
+     function replace(){
+       if(room){roomInput.disconnect();room.disconnect();room=null}
+       roomMs=ms;
+       if(!ms)return;
+       room=ac.createConvolver();room.normalize=false;room.buffer=arena(ac,ms);
+       roomInput.connect(room).connect(send);
+       aim(send.gain,depth);
+     }
+     if(!room){replace();return}
+     aim(send.gain,0,.008);
+     swap=setTimeout(replace,60);
+   }
    let amount=0,enabled=true,starting=true;
    function setOutput(){
      aim(master.gain,enabled?amount:0,starting ? .2 : enabled ? .055 : .008);starting=false;
    }
    return {
-     set(level,echo){
+     set(level,echo,firstMs=22){
        amount=4.45*(clamp(level,0,100)/100)**2;
-       aim(send.gain,clamp(echo,0,100)/36);
+       setRoom(echo>0?clamp(Math.round(firstMs),0,22):0,clamp(echo,0,100)/36);
        setOutput();
      },
      track(p){
@@ -299,7 +320,7 @@
        for(let i=0;i<block.length;i++)energy+=block[i]*block[i];
        return clamp((20*Math.log10(sqrt(energy/block.length)+1e-6)+56)/54,0,1);
      },
-     cut(){input.disconnect();master.gain.cancelScheduledValues(ac.currentTime);master.gain.value=0;analyser.disconnect()}
+     cut(){clearTimeout(swap);input.disconnect();master.gain.cancelScheduledValues(ac.currentTime);master.gain.value=0;analyser.disconnect()}
    };
  }
  window.BloomPA={arena,pickup,mixGraph};

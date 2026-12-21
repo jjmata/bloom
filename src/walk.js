@@ -25,36 +25,40 @@ function stop(){
  pointers.clear();keys.clear();stick=null;stickX=stickY=vx=vz=0;
  $('joystick').firstElementChild.style.transform='';
 }
-// The mic is armed only from the sound check, before entering VR.
-const mix=$('mix'),micButton=$('voice'),power=$('micToggle'),level=$('level'),echo=$('echo');
+// Entering the stage or VR starts a single mic. The mixer only adjusts it.
+const mix=$('mix'),micButton=$('voice'),muteButton=$('micMute'),level=$('level'),echo=$('echo');
+const echoDelay=$('echoDelay');
 const micState=$('micState'),range=$('micRange'),readout=$('micDistance');
 let voice=null,waiting=null,muted=false,meter=0,lastText='',lastMeterAt=-1,blocked=false;
 function setMicLamp(on,amount=0){
  scene.setMic?.(on,amount);
 }
 function voiceDisplay(){
- const on=!!voice,active=on&&!muted&&!blocked;
- power.textContent=waiting?'Cancel':on?'Turn off mic':'Enable mic';
- power.setAttribute('aria-pressed',String(on));
- micButton.setAttribute('aria-label',on?'Live mic settings':'Stage microphone settings');
- micButton.setAttribute('aria-pressed',String(on));
- $('micName').textContent=on?(muted?'Muted':'Live'):'Mic';
- $('micCut').hidden=!on;
+ const on=!!voice,active=on&&!muted&&!blocked&&!voice.track.muted;
+ micButton.setAttribute('aria-label',on?(active?'Live mic settings':'Muted mic settings'):'Stage microphone settings');
+ micButton.setAttribute('data-state',on?(active?'live':'muted'):'off');
+ $('micName').textContent=on?(active?'Live':'Muted'):'Mic';
  $('micMini').hidden=!on;
  $('mixLight').setAttribute('data-on',String(active));
- $('micMute').hidden=!on;
- $('micMute').textContent=muted?'Unmute':'Mute';
+ muteButton.hidden=!on;
+ muteButton.textContent=muted?'Unmute':'Mute';
+ muteButton.setAttribute('aria-label',muteButton.textContent+' microphone');
+ muteButton.title=muteButton.textContent+' microphone (Shift+V)';
+ if(on)micState.textContent=muted?'Mic muted.':active?'Mic live. Step back to fade out.':'Mic paused.';
+ if(!active)$('miniFill').style.transform=$('meterFill').style.transform='scaleX(0)';
  if(!on){
   range.textContent='';readout.textContent='Off';lastText='';
-  $('meterFill').style.transform='scaleX(0)';
  }
  setMicLamp(on?(active?1:-1):0);dirty=true;
  hall.vocal?.(active);
 }
 function setMix(){
- const volume=Number(level.value),depth=Number(echo.value);
+ const volume=Number(level.value),depth=Number(echo.value),ms=Number(echoDelay.value);
  $('levelVal').textContent=volume+'%';$('echoVal').textContent=depth+'%';
- if(voice)voice.graph.set(volume,depth);
+ const timing=ms?ms+' ms':'0 ms · Direct';
+ $('echoDelayVal').textContent=timing;
+ echoDelay.setAttribute('aria-valuetext',timing);
+ if(voice)voice.graph.set(volume,depth,ms);
 }
 function release(v){
  if(!v)return;
@@ -74,9 +78,8 @@ function setAudible(){
  voice.graph.audible(listen);meter=0;
 }
 function muteMic(){
- if(!voice)return;
+ if(!voice&&!waiting)return;
  muted=!muted;setAudible();voiceDisplay();
- micState.textContent=muted?'Mic muted. Unmute to hear yourself again.':'Live monitoring is on.';
 }
 function sampleVoice(now,eye,pitch,head,heading){
  if(!voice)return;
@@ -84,14 +87,15 @@ function sampleVoice(now,eye,pitch,head,heading){
  voice.graph.track(p);
  if(now-lastMeterAt<34&&now>=lastMeterAt)return;
  lastMeterAt=now;
- meter=muted||blocked?0:max(voice.graph.level(),meter*.81);
+ const silent=muted||blocked||voice.track.muted;
+ meter=silent?0:max(voice.graph.level(),meter*.81);
  const scaled='scaleX('+meter.toFixed(3)+')';
  $('meterFill').style.transform=scaled;$('miniFill').style.transform=scaled;
  const str=p.d<1?Math.round(p.d*100)+' cm':p.d.toFixed(1)+' m';
  if(str!==lastText){
   lastText=str;range.textContent=str;readout.textContent=str+' from mic';
  }
- setMicLamp(muted||blocked?-1:1,meter);
+ setMicLamp(silent?-1:1,meter);
  if(!playing)dirty=true;
 }
 function micMessage(err){
@@ -101,24 +105,34 @@ function micMessage(err){
  return 'Could not start live audio. Check your microphone and audio output, then try again.';
 }
 function closeMix(){
- if(waiting)micOff('Microphone request canceled.');
  if(mix.open)mix.close();
 }
 function openMix(){
  stop();if(box.open)box.close();
  if(!mix.open)mix.showModal();
 }
-async function toggleMic(){
- if(voice||waiting){micOff();return}
+// Unlock Web Audio on the click. Do not await anything before requestSession.
+function prepareMic(forVR){
+ if(voice||waiting)return;
  const Audio=window.AudioContext||window.webkitAudioContext;
  if(!navigator.mediaDevices?.getUserMedia||!Audio){
    micState.textContent='Microphone access is unavailable in this view. Try a full browser with mic permission or open this file over HTTPS.';
    return;
  }
- const task={};waiting=task;voiceDisplay();micState.textContent='Allow the microphone when your browser asks.';
+ const task={forVR};
  try{
-   const ac=task.ac=new Audio({latencyHint:'interactive'});
-   const resumed=ac.resume().then(()=>true,()=>false);
+   task.ac=new Audio({latencyHint:'interactive'});
+   task.resumed=task.ac.resume().then(()=>true,()=>false);
+ }catch(e){
+   release(task);micState.textContent=micMessage(e);return;
+ }
+ waiting=task;voiceDisplay();
+ return task;
+}
+async function startMic(task){
+ if(!task||waiting!==task)return;
+ micState.textContent='Allow the microphone when your browser asks.';
+ try{
    const capture=await navigator.mediaDevices.getUserMedia({
      video:false,audio:{channelCount:{ideal:1},echoCancellation:{ideal:true},autoGainControl:{ideal:false},
      noiseSuppression:{ideal:false},latency:{ideal:.01}}
@@ -127,32 +141,45 @@ async function toggleMic(){
    task.stream=capture;
    const track=capture.getAudioTracks()[0];
    if(!track||track.readyState==='ended')throw new Error('Capture ended');
+   track.enabled=false;
    track.addEventListener('ended',()=>{
      if(voice===task||waiting===task){micOff('Microphone disconnected.');tell('Microphone disconnected')}
    });
-   if(!await resumed)throw new Error('Audio suspended');
+   track.addEventListener('mute',()=>{
+     if(voice!==task)return;
+     voiceDisplay();
+   });
+   track.addEventListener('unmute',()=>{if(voice===task)voiceDisplay()});
+   if(!await task.resumed)throw new Error('Audio suspended');
    if(waiting!==task)return;
-   if(document.hidden&&!session){micOff();return}
    task.track=track;
-   task.graph=BloomPA.mixGraph(ac,capture);
-   voice=task;waiting=null;muted=blocked=false;meter=0;
-   choose(1);setMix();voiceDisplay();sampleVoice(performance.now(),cam.eye,cam.pitch);
-   micState.textContent='Live monitoring is on. Step away to hear the change.';
-   closeMix();tell('Mic live · Step back to fade out');
+   task.graph=BloomPA.mixGraph(task.ac,capture);
+   voice=task;waiting=null;meter=0;
+   // A prompt may return after focus or tracking is lost. Only a focused,
+   // tracked XR frame can open the PA, using the performer's current pose.
+   blocked=!!session||!!document.hidden;
+   if(blocked||muted)setAudible();
+   else track.enabled=true;
+   setMix();voiceDisplay();
+   if(!session){
+     sampleVoice(performance.now(),cam.eye,cam.pitch);
+     if(!muted&&!blocked)tell('Mic live · Step back to fade out');
+   }
    window.BloomStats?.micEnabled();
  }catch(e){
-   if(waiting===task||voice===task)micOff(micMessage(e));
+   if(waiting===task||voice===task){
+     micOff(micMessage(e));
+     if(!session)tell('Mic unavailable · See Mic settings');
+   }
  }
 }
 micButton.onclick=openMix;
 $('mixClose').onclick=closeMix;
-mix.addEventListener('cancel',()=>{if(waiting)micOff('Microphone request canceled.')});
-$('micCut').onclick=()=>{micOff();tell('Microphone off')};
-$('micMute').onclick=muteMic;power.onclick=toggleMic;
-level.oninput=echo.oninput=setMix;
+muteButton.onclick=muteMic;
+level.oninput=echo.oninput=echoDelay.oninput=setMix;
 window.addEventListener('pagehide',()=>{if(voice||waiting)micOff()});
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden&&!session&&!busy&&(voice||waiting))micOff('Microphone off while the page is hidden.');
+ if(!session&&!busy)gateMic(!!document.hidden);
 });
 setMix();voiceDisplay();
 
@@ -171,15 +198,17 @@ function followNods(now,pitch){
 }
 if(monitor)monitor.invalidate=()=>{dirty=true};
 const desk=BloomDesk.makeDesk({
- $,freeze:stop,redraw:()=>{dirty=true},go:()=>choose(1),showMix:openMix,
+ $,freeze:stop,redraw:()=>{dirty=true},go:perform=>choose(1,perform),showMix:openMix,
  quiet:()=>{if(voice||waiting)micOff('Mic off while listening.');if(sound)toggleAudio()}
 });
 let cueHeld=false;
-function choose(n){
+function choose(n,perform=false){
  resetCrowd();stop();view=n;cam=C.startCamera(n,aspect);walking=n===1||n===2;
+ // Pairing previews and camera resets can also call choose without a user gesture.
+ if(perform&&walking&&!session&&!busy)startMic(prepareMic(false));
  desk.atMic(n===1);
  if(n===1&&monitor?.active&&monitor.fit?.mount==='mic')cam=C.look(cam.eye,[0,1.39-C.mic.drop,C.mic.z],cam.fov);
- if(!monitor?.active&&!desk.enabled&&n===1)cam=voice?C.look([.045,1.63,-9.665],[-.66,.32,2.6],74):C.look([.095,1.63,-10.11],[-1.48,.04,2],74);
+ if(!monitor?.active&&!desk.enabled&&n===1)cam=(voice||waiting)?C.look([.045,1.63,-9.665],[-.66,.32,2.6],74):C.look([.095,1.63,-10.11],[-1.48,.04,2],74);
  cam.baseFov=cam.fov;cam.y=cam.eye[1];
  if(!walking){
    cam.center=n===0?[0,1.69,-3.4]:[0,0,-4.52];
@@ -335,7 +364,7 @@ $('audio').onclick=toggleAudio;$('help').onclick=toggleHelp;$('close').onclick=t
 $('freeze').textContent=playing?'Pause lights':'Resume lights';$('freeze').onclick=pause;
 $('hide').onclick=()=>{toggleHelp();if(!clean)toggleHUD()};
 $('full').onclick=full;
-viewButtons.forEach((b,n)=>b.onclick=()=>choose(n));
+viewButtons.forEach((b,n)=>b.onclick=()=>choose(n,true));
 lights.forEach((b,i)=>b.onclick=()=>cue(i));
 window.addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey||session||desk.shown)return;
@@ -347,7 +376,7 @@ window.addEventListener('keydown',e=>{
  }
  if(e.code==='KeyV'&&!e.repeat){
   e.preventDefault();
-  if(voice||waiting){micOff();tell('Microphone off')}
+  if(e.shiftKey)muteMic();
   else if(mix.open)closeMix();else openMix();
   return;
  }
@@ -357,7 +386,7 @@ window.addEventListener('keydown',e=>{
  if(k==='Space'||k.startsWith('Arrow'))e.preventDefault();
  if(e.repeat)return;
  if(k==='KeyW'||k==='KeyA'||k==='KeyS'||k==='KeyD'){
-   if(!walking)choose(1)
+   if(!walking)choose(1,true)
  }
  keys.add(k);
  if(k==='Space')pause();
@@ -365,7 +394,7 @@ window.addEventListener('keydown',e=>{
  if(k==='KeyG'){C.mic.cycleHeight();dirty=true}
  if(k==='KeyM')toggleAudio();if(k==='KeyH'||k==='Escape'&&clean)toggleHUD();
  if(k==='KeyF')full();if(k==='KeyL')cue((look+1)%4);
- if(/^Digit[1-4]$/.test(k))choose(Number(k.at(-1))-1);
+ if(/^Digit[1-4]$/.test(k))choose(Number(k.at(-1))-1,true);
  if(e.key==='?')toggleHelp()
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
@@ -393,11 +422,8 @@ function visibilityXR(s){
  xrVisibility=s.visibilityState;
  monitor?.xrState?.(xrVisibility);
  grips=new WeakMap();
- if(xrVisibility==='hidden'){
-  resetCrowd();
-  if(voice||waiting)micOff('Mic off while the headset is inactive.');
- }
- else if(xrVisibility!=='visible')gateMic(true);
+ if(s.visibilityState==='hidden')resetCrowd();
+ if(s.visibilityState!=='visible')gateMic(true);
  // Reopen the audio gate only after a visible frame with valid tracking.
  last=0;previous=null;vx=vz=0;snap=false;
 }
@@ -436,7 +462,7 @@ function showState(label,description,ok=false){
  vr.hidden=false;
  vr.disabled=false;
  entry.textContent=label;
- vr.title=ok?'Enter immersive VR':'View VR compatibility';
+ vr.title=ok?'Enter VR with microphone':'View VR compatibility';
  vr.setAttribute('aria-label',vr.title);
  info.textContent=description;
 }
@@ -448,7 +474,7 @@ async function checkVR(){
  if(!navigator.xr||typeof XRWebGLLayer==='undefined')return flat('This browser view does not expose WebXR. Try opening the page directly in Quest Browser.');
  try{
   if(!await navigator.xr.isSessionSupported('immersive-vr'))return flat('This browser view does not offer immersive VR. Check WebXR permissions in the headset.');
-  showState('Enter VR','Immersive VR is available. Select Enter VR to start at the microphone, or choose Runway first.',true);
+  showState('Enter VR + mic','VR starts the mic automatically. Allow access if asked. Choose Runway first to start there, or enter at the mic.',true);
  }catch(e){flat('The browser blocked the VR check. Check site permissions or try HTTPS.')}
 }
 function resetTracking(){resetCrowd();cueHeld=false;previous=null;last=0;vx=vz=0;snap=false;anchor=true}
@@ -475,6 +501,7 @@ vr.onclick=async()=>{
  if(busy||session)return;
  if(!canEnter){toggleHelp();return}
  busy=true;vr.disabled=true;issue='';
+ prepareMic(true);
  let s;
  try{
   s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
@@ -484,6 +511,7 @@ vr.onclick=async()=>{
   s.addEventListener('end',()=>endVR(s));
   s.addEventListener('visibilitychange',()=>visibilityXR(s));
   visibilityXR(s);
+  gateMic(true); // Wait for the first tracked view before monitoring a desktop stream in VR.
   stop();if(!walking||monitor?.active)choose(1);resetTracking();
   if(!gl.getContextAttributes()?.xrCompatible&&gl.makeXRCompatible)await gl.makeXRCompatible();
   if(session!==s)return;
@@ -505,11 +533,12 @@ vr.onclick=async()=>{
   s.updateRenderState({baseLayer:layer,depthNear:.05,depthFar:115});
   last=0;s.requestAnimationFrame(xrFrame);
  }catch(e){
+  if(waiting?.forVR)micOff();
   const denied=e.name==='NotAllowedError'||e.name==='SecurityError';
   issue=denied?'VR permission was declined. Allow VR for this page, then try Enter VR again.':
    'Could not start VR ('+(e.name||'startup error')+'). Try opening the file in Quest Browser over HTTPS.';
   if(s&&session===s){try{await s.end()}catch{}endVR(s)}
-  else{busy=false;if(document.hidden&&voice)micOff();vr.disabled=false;info.textContent=issue;tell(issue)}
+  else{busy=false;gateMic(!!document.hidden);vr.disabled=false;info.textContent=issue;tell(issue)}
  }
 };
 function xrFrame(now,frame){
@@ -591,7 +620,13 @@ function paintXR(now,frame){
   }
  }finally{gl.disable(gl.SCISSOR_TEST)}
  if(drewView&&s.visibilityState==='visible'){
-  if(!xrCount){xrFirst=now;window.BloomStats?.vrEntered()}
+  if(!xrCount){
+   xrFirst=now;
+   // Request once, only after a successful VR launch. Keep rendering while
+   // the browser prompts and leave the stage usable if permission is denied.
+   if(waiting?.forVR)startMic(waiting);
+   window.BloomStats?.vrEntered();
+  }
   if(!xrMicSeen&&voice&&!muted&&!blocked&&voice.track.enabled&&
      !voice.track.muted&&voice.track.readyState==='live'){
    xrMicSeen=true;window.BloomStats?.vrWithMic();

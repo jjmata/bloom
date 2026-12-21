@@ -7,11 +7,21 @@ Walk through a crescent of flowers, step up to the mic and look out over a full 
 ## Try it
 
 1. Download [index.html](https://github.com/jjmata/bloom/raw/refs/heads/main/index.html) and open the saved file in your browser. The stage runs offline.
-2. Press **2** to stand at the mic. Use **[** and **]** to step through the sample lines on the monitor.
+2. Start at low volume. Press **2** to stand at the mic and allow microphone access if asked. Use **[** and **]** to step through the sample lines on the monitor.
 3. Open **Desk → Stage monitor** to paste your own lyrics or import a text file. The white line is the current cue. The pink line comes next.
-4. Put on headphones and start at low volume. Select **Mic → Enable mic**, allow access and walk closer to the stand. Adjust the PA level and echo to taste. Bloom monitors your voice locally without recording or uploading it.
+4. Open **Mic** to adjust **PA level**, **Arena echo** and **Echo delay**. Your voice plays locally. Bloom never records or uploads it.
 
 **Desk → Listen** loads an official Spotify or Apple Music player from a shared song, album or playlist link. Loading a player stops the mic and audience sound. Leaving Listen closes the player. For a performance, play music separately and advance your cues manually. The player requires an internet connection and may offer only a preview.
+
+## Stage microphone
+
+Enter VR or choose **On stage**, **Runway** or **Desk → Go to mic** to start singing. The mic starts automatically. Allow browser access if prompted. If access is blocked, you can still explore the stage. Check site permissions and select **On stage** to retry. Opening **Mic** only shows the mixer.
+
+The **left grip** cycles through five heights. The stand starts at full height and drops 6 inches (15.24 cm) per squeeze, down to 24 inches below the top. The fifth squeeze returns it to full height. The phone, LED ring and voice pickup move together.
+
+Squeeze the **right grip** to mute or unmute. On desktop use **Mute** beside the mic settings or press **Shift + V**. The LED ring glows green when live and red when muted. Changing the mix, adjusting the stand and entering VR with a desktop mic preserve your mute choice. Bloom silences the mic when the page or headset is hidden or tracking is lost. It resumes when you return unless you muted it. Exiting VR releases the mic.
+
+**Echo delay** starts at the original arena timing of **22 ms**. Lower it to bring reflections closer to your voice. At **0 ms** only the direct voice plays. Device and browser latency can still be audible.
 
 ## Mirror an iPhone to the mic stand
 
@@ -19,7 +29,7 @@ Walk through a crescent of flowers, step up to the mic and look out over a full 
 2. Open [the phone page](https://jjmata.github.io/bloom/phone/) in Safari on your iPhone. Enter the six digits within three minutes and tap **Pair with stage**.
 3. Only proceed if the four digits match on both screens. Turn on Focus to hide notifications. Everything visible on the phone can appear on stage.
 4. Tap **Share screen → Share Entire Screen**. Check that the clock moves in the Desk preview. Leave Safari running, keep the phone unlocked and open lyrics in your music app.
-5. Select **Mic & echo → Enable mic** before **Enter VR**, or **Go to mic** on desktop. The phone rotates with your screen. Stop sharing from the phone, select **Desk → Phone → Stop mirroring**, or exit VR to restore the previous lyrics.
+5. Select **Enter VR + mic** on Quest or **Go to mic** on desktop. The phone rotates with your screen. Stop sharing from the phone, select **Desk → Phone → Stop mirroring**, or exit VR to restore the previous lyrics.
 
 Bloom receives video only. Play music through your phone or speakers. Some music apps pause playback or hide content while sharing.
 
@@ -64,11 +74,9 @@ Downloads, local previews and forks skip the tag. If you move the public site, u
 | Change lighting | L | Right trigger |
 | Previous or next line | [ or ] | Right stick up or down |
 | Cycle mic height | G | Left middle-finger grip |
-| Microphone | V opens settings or turns off an active mic | Right middle-finger grip toggles mute |
+| Microphone | V opens settings, Shift + V toggles mute | Right middle-finger grip toggles mute |
 
-The first squeeze lowers the mic one foot, the second lowers it another foot and the third returns it to full height. The phone, LED ring and mic pickup move with the stand. Reloading resets the height.
-
-For a headset, open the page over HTTPS in a WebXR browser. Prepare your lyrics and enable the mic before selecting **Enter VR**. If the button is missing, open **?** for the browser's VR status.
+For a headset, open the page over HTTPS in a WebXR browser. Prepare your lyrics and select **Enter VR + mic**. If the button is missing, open **?** for the browser’s VR status.
 
 ## Revisions
 
@@ -84,6 +92,7 @@ node scripts/build.mjs --check
 node scripts/test-analytics.mjs
 node scripts/test-desk-phone.mjs
 node scripts/test-mic.mjs
+node scripts/test-pa.mjs
 node scripts/test-mirror.mjs
 node scripts/test-phone-link.mjs
 node scripts/test-phone-sender.mjs
